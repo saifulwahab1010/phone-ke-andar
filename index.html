@@ -189,7 +189,7 @@ const LEVELS=[
     if(P.on===pl[6]&&!S.s6){S.s6=1;say('Exit bilkul saamne hai, aaram se chalo.')}
   }},
 { app:'Battery 5%',icon:'🔋',head:'#232323',bg:'#26282c',ghost:'helper',dark:true,act:'🔦',
-  hint:'Do charger plate hain. Dono par koi khara ho to darwaza khulega. R dabao to pichla tum wahin ruk jata hai.',
+  hint:'Ghost sirf tab banta hai jab tum charger plate par khade ho kar ↻ (R) dabao. Maut se ghost nahi banta. Dono plate par ghost chahiye.',
   spawn:{x:20,y:582},
   build(){return{
     plats:[Pl(0,600,170,{h:40,kind:'ground'}),Pl(215,600,145,{h:40,kind:'ground'}),Pl(100,530,70,{kind:'bar'}),Pl(190,470,80,{kind:'bar'})],
@@ -481,7 +481,8 @@ function drawDark(){
   for(const g of ghosts){const q=gpos(g);if(q)holes.push([q[0]+7,q[1]+9,30])}
   for(const [x,y,r] of holes){const gr=dc.createRadialGradient(x,y,r*.5,x,y,r);gr.addColorStop(0,'#000');gr.addColorStop(1,'rgba(0,0,0,0)');dc.fillStyle=gr;dc.beginPath();dc.arc(x,y,r,0,6.3);dc.fill()}
   ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(dk,0,0,cv.width,cv.height);ctx.restore();
-  txt(`🔌 ${(S.A?1:0)+(S.B?1:0)}/2 charger`,180,126,11,S.open?'#6dffc0':'#ff6b6b','center',700);
+  txt(`🔌 ${(S.A?1:0)+(S.B?1:0)}/2 charger   👻 ${ghosts.length}/2 ghost`,180,156,11.5,S.open?'#6dffc0':'#ff9b9b','center',700);
+  if(ghosts.length<2&&!S.open)txt('Plate par khade ho kar ↻ (R) dabao: ghost ban jayega',180,174,10.5,'rgba(255,255,255,.75)','center',600);
 }
 function drawCall(){
   const g=ctx.createLinearGradient(0,TOP,0,H);g.addColorStop(0,'#3c4f74');g.addColorStop(1,'#101622');
