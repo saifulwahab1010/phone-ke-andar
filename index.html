@@ -145,6 +145,8 @@ function notif(x,label,msg,w=110){return{x:clamp(x,4,W-4-w),y:24,w,h:38,vy:1,ay:
 
 /* ---------- levels ---------- */
 /* ---------- blokkies helpers ---------- */
+const LANES=[524,448,372,296,220,144];
+const PAL={6:['#535353','#2b2b2b'],7:['#a67cff','#e0d0ff'],8:['#ffffff','#1a73e8'],9:['#ff5a6e','#ffd0d6']};
 const TC=15,TR=24,TCELL=24,TFLOOR=600,TV=4.2,TCOL=['#ff6b6b','#ffd166','#06d6a0','#4cc9f0','#b388ff'];
 const TSH={O:{c:[[0,0],[1,0],[0,1],[1,1]],w:2,r:2},I:{c:[[0,0],[0,1],[0,2],[0,3]],w:1,r:4},H:{c:[[0,0],[1,0],[2,0],[3,0]],w:4,r:1}};
 const TSCRIPT=[[20,'O',3],[60,'O',5],[100,'O',5],[130,'O',0],[140,'O',7],[180,'O',7],[200,'I',2],[220,'O',7],[260,'O',9],[300,'O',9],[340,'O',9],[380,'O',9]];
@@ -274,10 +276,10 @@ const LEVELS=[
   spawn:{x:20,y:582},
   build(){return{
     plats:[Pl(0,600,100,{h:40,kind:'ground'}),
-      Pl(110,548,66,{kind:'bar'}),Pl(236,496,66,{kind:'bar'}),Pl(110,444,66,{kind:'bar'}),
-      Pl(236,346,66,{kind:'bar'}),Pl(110,294,66,{kind:'bar'}),Pl(236,242,66,{kind:'bar'}),
-      Pl(150,190,180,{kind:'bar'})],
-    spikes:[{x:100,y:614,w:260,h:26},{x:0,y:TOP,w:W,h:12,down:true}],
+      Pl(116,548,50,{kind:'bar'}),Pl(244,496,50,{kind:'bar'}),Pl(116,444,50,{kind:'bar'}),
+      Pl(244,346,50,{kind:'bar'}),Pl(116,294,50,{kind:'bar'}),Pl(244,242,50,{kind:'bar'}),
+      Pl(190,190,140,{kind:'bar'})],
+    spikes:[{x:100,y:614,w:260,h:26},{x:0,y:TOP,w:W,h:14,down:true}],
     hazards:[],walls:[],door:{x:300,y:154,w:28,h:36},
     bs:[],popped:new Set(),cap:null,capDx:0,capT:0,ch:2,puff:0,pc:0}},
   action(S){
@@ -287,16 +289,16 @@ const LEVELS=[
     toast(n?`💨 ${n} laal bubble phoot gaya`:'💨 Aas paas koi laal bubble nahi',70);snd(420,.12,'sine',.06);
   },
   update(S){
-    const SP=[58,140,222,304],OF=[0,70,30,120],PER=210,SPD=1.05;
+    const SP=[58,140,222,304],OF=[0,70,30,120],PER=170,SPD=1.4;
     const bs=[];
     for(let s=0;s<4;s++){
-      const k0=Math.ceil((t-590-OF[s])/PER),k1=Math.floor((t-OF[s])/PER);
+      const k0=Math.ceil((t-450-OF[s])/PER),k1=Math.floor((t-OF[s])/PER);
       for(let k=k0;k<=k1;k++){
         const id=s*1000+k+50,age=t-(OF[s]+k*PER);if(age<0)continue;
         if(S.popped.has(id))continue;
         const y=660-SPD*age;if(y<30)continue;
         const r=15+((id*7)%4)*2;
-        bs.push({id,x:SP[s]+14*Math.sin(age*.03+id),y,r,red:((id*5+s)%3)===0&&age>60});
+        bs.push({id,x:SP[s]+22*Math.sin(age*.035+id),y,r,red:((id*5+s)%5)<2&&age>40});
       }
     }
     S.bs=bs;
@@ -321,7 +323,7 @@ const LEVELS=[
         S.popped.add(b.id);P.vy=-10.2;P.on=null;P.coy=0;P.jmp=false;burst(b.x,b.y-b.r*.5,'#ffffff',12);snd(880,.08,'sine',.07);S.pc++;
         if(S.pc===1)toast('Pop! Bubble par se kood kar uchhalte ho 🫧',90);
       }else{
-        S.cap=b.id;S.capDx=clamp(cx-b.x,-b.r+9,b.r-9);S.capT=90;jumpBuf=0;P.vx=0;P.vy=0;P.on=null;
+        S.cap=b.id;S.capDx=clamp(cx-b.x,-b.r+9,b.r-9);S.capT=55;jumpBuf=0;P.vx=0;P.vy=0;P.on=null;
         toast('Bubble ne pakar liya! Jump dabao 😮',80);snd(330,.1,'triangle',.05);
       }
       break;
@@ -363,6 +365,8 @@ const LEVELS=[
   update(S){
     if(t===25)say('Neeche mat ruko. Blocks par chadh kar upar jao.');
     if(t===330&&!S.clSaid){say('Poori row ban jaye to khushi manao 🎉')}
+    if(S.tm==null&&P.x>=216&&P.y<=470){S.tm=240;say('4 second mein exit tak pohncho, warna raasta band!',160)}
+    if(S.tm>0&&--S.tm===0){S.pcs.push({type:'H',col:11,y:TOP-24,vy:9,color:'#ff3b30'});toast('Lamba block aa gaya! R dabao 😱',120);shake=8}
     // spawn
     while(S.ps<TSCRIPT.length&&TSCRIPT[S.ps][0]<=t){const [,type,col]=TSCRIPT[S.ps];S.ps++;
       S.pcs.push({type,col,y:TOP-TSH[type].r*TCELL,vy:TV,color:TCOL[S.ps%5]})}
@@ -397,14 +401,133 @@ const LEVELS=[
     for(let r=0;r<TR;r++)for(let c=0;c<TC;c++){const v=S.g[r][c];if(!v)continue;tcell(c*TCELL,TFLOOR-(r+1)*TCELL,v===6?'#3b4f8f':TCOL[(v-1)%5],v===6)}
     for(const p of S.pcs)for(const [dc,dr] of TSH[p.type].c)tcell((p.col+dc)*TCELL,p.y+dr*TCELL,p.color,false);
     if(S.cl>0){S.cl--;ctx.fillStyle=`rgba(255,255,255,${S.cl/14*.35})`;ctx.fillRect(0,TOP,W,H-TOP)}
+    if(S.tm>0){txt(`⏱ ${(S.tm/60).toFixed(1)}s`,180,140,26,S.tm<90?'#ff3b4e':'#ffd166','center',800)}
+  }}
+,
+{ app:'No Internet',icon:'📶',head:'#3b3f47',bg:'#f3f3f3',ghost:'harmless',act:'📡',
+  hint:'Wi-Fi platforms on aur off hote hain. Halke hone lage to kood jao. Parinde se bacho. 📡 (X) dabao to sab platform 2.5 second on rahe.',
+  spawn:{x:20,y:582},
+  build(){
+    const B=[0,70,140,0,70,140,0],Y=[548,492,436,380,324,268,212],X=[122,242,112,238,104,232,96];
+    const pl=[Pl(0,600,100,{h:40,kind:'ground'})];
+    Y.forEach((y,i)=>pl.push(Pl(X[i],y,56,{kind:'bar',blink:B[i]})));
+    pl.push(Pl(170,156,150,{kind:'bar'}));
+    return{plats:pl,spikes:[{x:100,y:614,w:260,h:26}],hazards:[],walls:[],door:{x:288,y:120,w:28,h:36},ch:2,wifi:0}},
+  action(S){
+    if(S.ch<=0){toast('Wi-Fi ka data khatam 📡');return}
+    S.ch--;S.wifi=150;toast('📡 Wi-Fi connected: sab platform on',90);snd(880,.15,'sine',.06);
+  },
+  update(S){
+    const per=210,on=140,forced=S.wifi>0;
+    for(const p of S.plats){if(p.blink==null)continue;const c=(t+p.blink)%per;p.off=!forced&&c>=on;p.warn=!forced&&!p.off&&c>=on-35}
+    if(S.wifi>0)S.wifi--;
+    if(t===25)say('Platform par ruko mat, signal kamzor hai.');
+    if(t===200)say('Wi-Fi bilkul stable hai, befikar raho 🙂');
+    if(t>60&&t%150===0){const ys=[528,416,304,192];S.hazards.push({x:W+6,y:ys[(t/150|0)%4],w:22,h:14,vx:-2.4,kind:'bird',msg:'Parinde ne tak mara 🐦'})}
+  },
+  bgDraw(){
+    ctx.fillStyle='rgba(0,0,0,.06)';ctx.fillRect(0,TOP,W,H-TOP);
+    txt('📶',180,300,120,'rgba(0,0,0,.08)');txt('Internet nahi hai',180,380,22,'rgba(0,0,0,.18)','center',800);
+    ctx.strokeStyle='rgba(0,0,0,.1)';ctx.setLineDash([6,8]);ctx.beginPath();ctx.moveTo(0,600);ctx.lineTo(W,600);ctx.stroke();ctx.setLineDash([]);
+  }},
+{ app:'Music',icon:'🎵',head:'#3b1f7a',bg:'#140a2a',ghost:'harmless',act:'🔊',
+  hint:'Equalizer bars beat par upar neeche hote hain. Beat sun kar sahi waqt par kood jao. Surr ke notes girte hain. 🔊 (X) dabao to bars 2.5 second ruk jate hain.',
+  spawn:{x:20,y:582},
+  build(){
+    const E=[[110,540,30,160,0],[236,470,36,140,1.5],[104,396,36,180,3],[236,324,40,150,4.5],[104,252,36,170,2]];
+    const pl=[Pl(0,600,90,{h:40,kind:'ground'})];
+    E.forEach(e=>pl.push(Pl(e[0],e[1],64,{kind:'bar',eq:[e[1],e[2],e[3],e[4]]})));
+    pl.push(Pl(170,190,160,{kind:'bar'}));
+    return{plats:pl,spikes:[{x:90,y:614,w:270,h:26}],hazards:[],walls:[],door:{x:296,y:154,w:28,h:36},ch:2,mute:0,mt:0}},
+  action(S){
+    if(S.ch<=0){toast('Volume khatam 🔊');return}
+    S.ch--;S.mute=150;toast('🔊 Mute: bars ruk gaye',90);snd(300,.12,'triangle',.05);
+  },
+  update(S){
+    if(S.mute>0)S.mute--;else S.mt++;
+    for(const p of S.plats)if(p.eq)p.y=p.eq[0]+p.eq[1]*Math.sin(S.mt/p.eq[2]*6.283+p.eq[3]);
+    if(P.on&&P.on.eq)P.y=P.on.y-P.h;
+    if(t===25)say('Bars ke saath saath chalo, beat pakar lo.');
+    if(t===240)say('Notes se darne ki zaroorat nahi, woh sirf sajawat hain 🎶');
+    if(t>80&&t%80===0){const xs=[70,170,260,320,120,230];S.hazards.push({x:xs[(t/80|0)%6],y:TOP+14,w:14,h:20,vy:2.6,ay:0,kind:'note',msg:'Surr ne kuchal diya 🎵'})}
+    if(t%40===0&&S.mute<=0)snd(((t/40|0)%2)?110:165,.1,'sine',.03);
+  },
+  bgDraw(){
+    const g=ctx.createLinearGradient(0,TOP,0,H);g.addColorStop(0,'#2b1160');g.addColorStop(1,'#0c0620');ctx.fillStyle=g;ctx.fillRect(0,TOP,W,H-TOP);
+    for(let i=0;i<18;i++){const h=40+40*Math.abs(Math.sin(frame*.05+i*.7));ctx.fillStyle='rgba(160,110,255,.12)';ctx.fillRect(i*20+2,600-h*3,16,h*3)}
+  }},
+{ app:'Raasta',icon:'🗺️',head:'#1a73e8',bg:'#e8eaed',ghost:'harmless',act:'📍',
+  hint:'Gaadiyon ke upar se kood kar har lane paar karo. GPS har kuch der mein raasta badal deta hai. 📍 (X) dabao to wahin checkpoint lag jata hai (1 baar).',
+  spawn:{x:20,y:582},
+  build(){
+    const pl=[Pl(0,600,360,{h:40,kind:'ground'})];
+    LANES.forEach(y=>pl.push(Pl(0,y,360,{h:12,kind:'bar'})));
+    return{plats:pl,spikes:[],hazards:[],walls:[],door:{x:300,y:108,w:28,h:36},ch:1,rc:0}},
+  action(S){
+    if(S.ch<=0||!P.on){toast(S.ch<=0?'Checkpoint pehle hi lag chuka 📍':'Zameen par khade ho kar dabao 📍');return}
+    S.ch--;L.pin={x:P.x,y:P.y};toast('📍 Checkpoint laga diya',90);snd(740,.12,'sine',.06);
+  },
+  update(S){
+    const flip=(Math.floor(t/420)%2)?-1:1,SP=[2,2.5,2.2,2.8,2.4,2.7],PR=[64,56,60,50,58,46];
+    if(t===1)for(let i=0;i<6;i++){const d=i%2?1:-1;for(let a=(1+i*13)%PR[i];a<=230;a+=PR[i]){const x=d>0?-34+SP[i]*a:W+4-SP[i]*a;if(x>-34&&x<W+4&&!(x<130&&i===0))S.hazards.push({x,y:LANES[i]-24,w:30,h:24,vx:d*SP[i],kind:'car',msg:'Gaadi ne uda diya 🚗'})}}
+    for(let i=0;i<6;i++){
+      if(t>10&&(t+i*13)%PR[i]===0){const d=(i%2?1:-1)*flip;S.hazards.push({x:d>0?-34:W+4,y:LANES[i]-24,w:30,h:24,vx:d*SP[i],kind:'car',msg:'Gaadi ne uda diya 🚗'})}
+    }
+    if(t%420===360){toast('📡 Recalculating... raasta badal raha hai',100);say('Naya raasta mil gaya hai.')}
+    if(t===25)say('Seedhi sadak hai, bas upar jao.');
+    if(t===300)say('GPS kabhi jhoot nahi bolta 🙂');
+  },
+  bgDraw(){
+    ctx.fillStyle='#dfe3e8';for(const y of LANES){ctx.fillRect(0,y-30,W,34)}ctx.fillRect(0,570,W,40);
+    ctx.fillStyle='rgba(255,255,255,.7)';for(const y of LANES){for(let x=10;x<W;x+=44)ctx.fillRect(x,y-14,22,3)}
+  },
+  drawFront(S){
+    const rec=(t%420)>=360&&t>0;
+    ctx.fillStyle=rec?'#d93025':'#1a73e8';rr(70,70,220,26,13);ctx.fill();
+    txt(rec?'⏳ Recalculating...':'➡️ 200m seedha chalo',180,83,12,'#fff','center',700);
+  }},
+{ app:'Phone Hang',icon:'💥',head:'#a3122b',bg:'#1b0f16',ghost:'chase',act:'❌',
+  hint:'Aakhri app. Sirri ab dost nahi. Phone hang ho to controls ulte ho jate hain. ❌ (X) dabao to sab hazard khatam aur hang theek (2 baar).',
+  spawn:{x:20,y:582},
+  build(){return{
+    plats:[Pl(0,600,100,{h:40,kind:'ground'}),Pl(130,540,60,{kind:'bar'}),Pl(240,484,60,{kind:'bar'}),Pl(120,428,60,{kind:'bar'}),
+      Pl(240,372,60,{kind:'bar'}),Pl(120,316,60,{kind:'bar'}),Pl(240,260,60,{kind:'bar'}),Pl(130,204,160,{kind:'bar'})],
+    spikes:[{x:100,y:614,w:260,h:26}],hazards:[],walls:[],door:{x:250,y:168,w:28,h:36},ch:2,hang:0,fk:0}},
+  swap(S){return S.hang>0},
+  action(S){
+    if(S.ch<=0){toast('Force close khatam ❌');return}
+    S.ch--;S.hazards=[];S.hang=0;toast('❌ Force close: sab saaf',90);snd(500,.15,'sawtooth',.05);
+  },
+  update(S){
+    if(S.hang>0)S.hang--;
+    if(t===360||t===900){S.hang=170;toast('⚠ Phone hang! Controls ulte',120);snd(120,.4,'sawtooth',.07);say('Hang mera kaam nahi hai 😇')}
+    if(t===30)say('Main tumhari dost hoon. Bas upar chalte raho.');
+    if(t===700)say('Exit ke qareeb pohnch gaye? Bohat ache 🙂');
+    if(t>90&&t%170===0)S.hazards.push(notif(P.x-40,'🔔 Naya message!','Notification ne kuchal diya 🔔',90));
+    if(t>150&&t%230===0){const sd=(t/230|0)%2;S.hazards.push({x:sd?W+6:-34,y:P.y+2,w:28,h:16,vx:sd?-4:4,kind:'chappal',msg:'Chappal lag gayi 🩴'})}
+  },
+  onDoor(S){
+    if(S.fk===0){S.fk=1;S.door.x=140;burst(264,186,'#ff3b4e');toast('Sirri ne exit churaya 😈',100);say('Maine kaha tha, main dost hoon... 😈',220);snd(200,.3,'sawtooth',.07);return true}
+    return false;
+  },
+  bgDraw(){
+    const g=ctx.createLinearGradient(0,TOP,0,H);g.addColorStop(0,'#3a0a16');g.addColorStop(1,'#12060b');ctx.fillStyle=g;ctx.fillRect(0,TOP,W,H-TOP);
+    txt('🎙️',180,330,110,'rgba(255,255,255,.05)');
+  },
+  drawFront(S){
+    if(S.hang>0){
+      for(let i=0;i<7;i++){ctx.fillStyle=`rgba(${i%2?255:0},${i%3?60:255},${i%2?80:255},.18)`;ctx.fillRect(0,TOP+((frame*13+i*97)%(H-TOP)),W,3+(i%3)*3)}
+      txt('⚠ HANG: left-right ulta',180,130,14,'#ff6b7e','center',800);
+    }
   }}
 
 ];
 
 /* ---------- flow ---------- */
-function startLevel(i){unlock(i);levelIdx=i;L=LEVELS[i];ghosts=[];attempts=0;lvFrames=0;resetAttempt();state='play'}
+function startLevel(i){unlock(i);levelIdx=i;L=LEVELS[i];L.pin=null;ghosts=[];attempts=0;lvFrames=0;resetAttempt();state='play'}
 function resetAttempt(){
   S=L.build();P={x:L.spawn.x,y:L.spawn.y,w:14,h:18,vx:0,vy:0,on:null,coy:0,face:1,alive:true,jmp:false};
+  if(L.pin){P.x=L.pin.x;P.y=L.pin.y}
   t=0;tg=0;FZ=false;rec=[];started=false;attempts++;jumpBuf=0;sirri=null;actionReq=false;
 }
 function pushGhost(){const hp=L.ghost==='helper';if(rec.length>(hp?20:8)){ghosts.push(rec);if(ghosts.length>(hp?4:3))ghosts.shift()}}
@@ -469,7 +592,10 @@ function step(){
   t++;lvFrames++;
   if(actionReq){actionReq=false;if(L.act&&L.action)L.action(S)}
   FZ=S.freeze>0;if(FZ)S.freeze--;else tg++;
-  physics();if(!P.alive)return;
+  let sw=false;if(L.swap&&L.swap(S)){sw=true;const a=K.l;K.l=K.r;K.r=a}
+  physics();
+  if(sw){const a=K.l;K.l=K.r;K.r=a}
+  if(!P.alive)return;
   L.update(S);if(!P.alive)return;
   rec.push([P.x,P.y,P.face]);
   const hb={x:P.x+3,y:P.y+3,w:P.w-6,h:P.h-4};
@@ -542,6 +668,7 @@ function drawHeader(){
 }
 function drawBg(){
   ctx.fillStyle=L.bg;ctx.fillRect(0,TOP,W,H-TOP);
+  if(L.bgDraw)L.bgDraw();
   if(levelIdx===0){ctx.fillStyle='rgba(0,0,0,.04)';for(let y=TOP+10;y<H;y+=34)for(let x=(y/34%2)*17;x<W;x+=34){ctx.beginPath();ctx.arc(x,y,3,0,6.3);ctx.fill()}}
   if(levelIdx===1){
     const g=ctx.createLinearGradient(0,TOP,0,H);g.addColorStop(0,'#2a3b57');g.addColorStop(1,'#141c29');ctx.fillStyle=g;ctx.fillRect(0,TOP,W,H-TOP);
@@ -584,8 +711,8 @@ function drawPlat(p){
     ctx.globalAlpha=1;return;
   }
   if(p.kind==='ground'){
-    ctx.fillStyle=lv===3?'#d9dce3':lv===2?'#3a3d44':lv===4?'#d9c9ff':lv===5?'#16264a':'#0f1622';ctx.fillRect(p.x,p.y,p.w,p.h);
-    ctx.fillStyle=lv===3?'#bfc3cc':lv===2?'#55595f':lv===4?'#b9a3ff':lv===5?'#2f4a86':'#2c3a52';ctx.fillRect(p.x,p.y,p.w,3);return;
+    ctx.fillStyle=PAL[lv]?PAL[lv][0]:lv===3?'#d9dce3':lv===2?'#3a3d44':lv===4?'#d9c9ff':lv===5?'#16264a':'#0f1622';ctx.fillRect(p.x,p.y,p.w,p.h);
+    ctx.fillStyle=PAL[lv]?PAL[lv][1]:lv===3?'#bfc3cc':lv===2?'#55595f':lv===4?'#b9a3ff':lv===5?'#2f4a86':'#2c3a52';ctx.fillRect(p.x,p.y,p.w,3);return;
   }
   if(p.kind==='accept'){
     ctx.fillStyle='#34c759';rr(p.x,p.y-8,p.w,16,8);ctx.fill();txt('📞',p.x+p.w/2,p.y,12,'#fff');return;
@@ -598,8 +725,10 @@ function drawPlat(p){
   }
   const fading=p.vanish&&p.stand>0;
   if(fading)ctx.globalAlpha=Math.max(.25,1-p.stand/p.vanish*.75);
-  ctx.fillStyle=lv===1?'rgba(255,255,255,.3)':(lv===3||lv===4)?'#fff':'#555';
+  if(p.warn)ctx.globalAlpha=.3+.3*Math.sin(frame*.7);
+  ctx.fillStyle=PAL[lv]?PAL[lv][0]:lv===1?'rgba(255,255,255,.3)':(lv===3||lv===4)?'#fff':'#555';
   rr(p.x,p.y,p.w,14,7);ctx.fill();
+  if(PAL[lv]){ctx.strokeStyle=PAL[lv][1];ctx.lineWidth=2;rr(p.x,p.y,p.w,14,7);ctx.stroke()}
   if(lv===3||lv===4){ctx.strokeStyle=lv===4?'#b9a3ff':'#d1d1d6';ctx.lineWidth=lv===4?2:1;rr(p.x,p.y,p.w,14,7);ctx.stroke()}
   if(p.label)txt(p.label,p.x+p.w/2,p.y+7,9.5,lv===3?'#007aff':'#ddd','center',600);
   ctx.globalAlpha=1;
@@ -617,6 +746,9 @@ function drawHaz(h){
     ctx.fillStyle='#ff3b30';ctx.beginPath();ctx.arc(h.x+20,h.y+20,20,0,6.3);ctx.fill();txt('📵',h.x+20,h.y+21,16,'#fff');
   }else if(h.kind==='chappal'){
     ctx.save();ctx.translate(h.x+14,h.y+9);ctx.rotate(frame*.35);txt('🩴',0,0,22,'#fff');ctx.restore();
+  }else if(h.kind==='bird'){txt('🐦',h.x+11,h.y+8,22,'#000')
+  }else if(h.kind==='note'){txt('🎵',h.x+7,h.y+10,20,'#fff')
+  }else if(h.kind==='car'){ctx.save();ctx.translate(h.x+15,h.y+13);if(h.vx>0)ctx.scale(-1,1);txt('🚗',0,0,30,'#000');ctx.restore()
   }else if(h.kind==='storage'){
     ctx.fillStyle='#ff453a';rr(h.x,h.y,h.w,h.h,8);ctx.fill();txt(h.label,h.x+h.w/2,h.y+h.h/2,8.5,'#fff','center',800);
   }
@@ -734,8 +866,8 @@ function drawMenu(){
 function drawEnd(){
   const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#0f7a68');g.addColorStop(1,'#0b2f3a');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
   txt('‹ Apps',14,44,14,'rgba(255,255,255,.8)','left',700);
-  txt('🎉',180,130,60,'#fff');txt('Abhi tak ki apps band!',180,200,24,'#fff','center',800);
-  txt('Agli apps jald aa rahi hain...',180,234,14,'rgba(255,255,255,.8)','center',500);
+  txt('🎉',180,130,60,'#fff');txt(LEVELS.length>=TOTAL?'Sab apps band! 🎉':'Abhi tak ki apps band!',180,200,24,'#fff','center',800);
+  txt(LEVELS.length>=TOTAL?'Tum phone se nikal aaye.':'Agli apps jald aa rahi hain...',180,234,14,'rgba(255,255,255,.8)','center',500);
   ctx.fillStyle='rgba(255,255,255,.12)';rr(50,262,260,170,20);ctx.fill();
   txt(`💀 ${deaths}`,180,300,38,'#fff','center',800);txt('baar mare',180,334,13,'rgba(255,255,255,.75)','center',600);
   deathsBy.slice(0,LEVELS.length).forEach((n,i)=>txt(`L${i+1}  ${n}`,84+(i%3)*96,366+Math.floor(i/3)*18,12,'rgba(255,255,255,.85)','center',700));
