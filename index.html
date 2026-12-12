@@ -133,7 +133,9 @@ function wrap(s,x,y,maxW,lh,size,col,weight=500){
 const LINES=['Phir se? 😂','Ammi dekh rahi hain 👀','Bas karo yaar','Skill issue 😌','Ye bhi koi tareeqa tha?','Pichla tum hans raha hai 👻','Ek aur try... 🙏','Bohat qareeb thay! (nahi thay)'];
 
 /* ---------- game state ---------- */
-let state='lock',lockTries=0,lockShake=0,levelIdx=0,deaths=0,deathsBy=[0,0,0,0],attempts=0;
+const TOTAL=10;
+let state='lock',lockTries=0,lockShake=0,levelIdx=0,deaths=0,deathsBy=Array(TOTAL).fill(0),attempts=0,shake=0,lvFrames=0,lastRes=null;
+let bests={};try{bests=JSON.parse(localStorage.getItem('pka_best2')||'{}')}catch(e){}
 let L,S,P,rec=[],ghosts=[],t=0,tg=0,FZ=false,started=false,deadT=0,transT=0,toastMsg='',toastT=0,parts=[],frame=0,sirri=null;
 
 function toast(m,d=100){toastMsg=m;toastT=d}
@@ -142,6 +144,23 @@ function burst(x,y,col,n=18){for(let i=0;i<n;i++){const a=Math.random()*6.283,s=
 function notif(x,label,msg,w=110){return{x:clamp(x,4,W-4-w),y:24,w,h:38,vy:1,ay:.18,kind:'notif',label,msg}}
 
 /* ---------- levels ---------- */
+/* ---------- blokkies helpers ---------- */
+const TC=15,TR=24,TCELL=24,TFLOOR=600,TV=4.2,TCOL=['#ff6b6b','#ffd166','#06d6a0','#4cc9f0','#b388ff'];
+const TSH={O:{c:[[0,0],[1,0],[0,1],[1,1]],w:2,r:2},I:{c:[[0,0],[0,1],[0,2],[0,3]],w:1,r:4},H:{c:[[0,0],[1,0],[2,0],[3,0]],w:4,r:1}};
+const TSCRIPT=[[20,'O',3],[60,'O',5],[100,'O',5],[130,'O',0],[140,'O',7],[180,'O',7],[200,'I',2],[220,'O',7],[260,'O',9],[300,'O',9],[340,'O',9],[380,'O',9]];
+function colTops(S){const t=Array(TC).fill(TFLOOR);for(let c=0;c<TC;c++)for(let r=TR-1;r>=0;r--)if(S.g[r][c]){t[c]=TFLOOR-(r+1)*TCELL;break}return t}
+function solidsOf(S){S.solids=[];for(let r=0;r<TR;r++)for(let c=0;c<TC;c++)if(S.g[r][c])S.solids.push({x:c*TCELL,y:TFLOOR-(r+1)*TCELL,w:TCELL,h:TCELL})}
+function lockPiece(S,p){
+  for(const [dc,dr] of TSH[p.type].c){const r=Math.round((TFLOOR-(p.y+(dr+1)*TCELL))/TCELL);if(r>=0&&r<TR)S.g[r][p.col+dc]=1+(S.ps%5)}
+  let n=0;for(let r=0;r<TR;r++){if(S.g[r].every(v=>v)){S.g.splice(r,1);S.g.push(Array(TC).fill(0));r--;n++}}
+  if(n){S.door.y+=n*TCELL;S.cl=14;S.clSaid=1;toast(`Row saaf! 🧹 (${n})`,80);shake=7;snd(780,.12,'sine',.06)}
+  solidsOf(S);
+}
+function tcell(x,y,col,dark){
+  ctx.fillStyle=col;ctx.fillRect(x+1,y+1,TCELL-2,TCELL-2);
+  ctx.fillStyle='rgba(255,255,255,.28)';ctx.fillRect(x+1,y+1,TCELL-2,4);ctx.fillRect(x+1,y+1,4,TCELL-2);
+  ctx.fillStyle='rgba(0,0,0,.25)';ctx.fillRect(x+1,y+TCELL-5,TCELL-2,4);ctx.fillRect(x+TCELL-5,y+1,4,TCELL-2);
+}
 const LEVELS=[
 { app:'GupShup',icon:'💬',head:'#0f7a68',bg:'#e9e1d6',ghost:'harmless',
   hint:'Upar "Send ➤" tak pohncho. Har maut ke baad pichla tum ghost ban ke wapas aata hai 👻',
@@ -249,11 +268,141 @@ const LEVELS=[
     if(S.fk===0){S.fk=1;S.fake=100;S.plats[6].off=true;S.topT=90;say('Level complete! Mubarak ho 🎉');snd(523,.1);snd(784,.2);return true}
     if(S.fk===1){S.fk=2;S.door.x=56;S.door.y=304;burst(70,322,'#34c759');toast('Exit ne jagah badal li 🙃');snd(300,.15,'triangle',.06);return true}
     return false;
+  }},
+{ app:'Bubble Pop',icon:'🫧',head:'#7b3fe4',bg:'#e6d7ff',ghost:'harmless',act:'💨',
+  hint:'Bubble ke UPAR se kood kar usay phodo, tum uchhalo ge. Side se chhua to bubble pakar leta hai (jump se nikal jao). Pichla tum laal bubble phod deta hai.',
+  spawn:{x:20,y:582},
+  build(){return{
+    plats:[Pl(0,600,100,{h:40,kind:'ground'}),
+      Pl(110,548,66,{kind:'bar'}),Pl(236,496,66,{kind:'bar'}),Pl(110,444,66,{kind:'bar'}),
+      Pl(236,346,66,{kind:'bar'}),Pl(110,294,66,{kind:'bar'}),Pl(236,242,66,{kind:'bar'}),
+      Pl(150,190,180,{kind:'bar'})],
+    spikes:[{x:100,y:614,w:260,h:26},{x:0,y:TOP,w:W,h:12,down:true}],
+    hazards:[],walls:[],door:{x:300,y:154,w:28,h:36},
+    bs:[],popped:new Set(),cap:null,capDx:0,capT:0,ch:2,puff:0,pc:0}},
+  action(S){
+    if(S.ch<=0){toast('Phoonk khatam 💨');return}
+    S.ch--;S.puff=22;let n=0;
+    for(const b of S.bs){if(b.red&&!S.popped.has(b.id)&&Math.hypot(b.x-(P.x+7),b.y-(P.y+9))<130){S.popped.add(b.id);burst(b.x,b.y,'#ff6b8a',12);n++}}
+    toast(n?`💨 ${n} laal bubble phoot gaya`:'💨 Aas paas koi laal bubble nahi',70);snd(420,.12,'sine',.06);
+  },
+  update(S){
+    const SP=[58,140,222,304],OF=[0,70,30,120],PER=210,SPD=1.05;
+    const bs=[];
+    for(let s=0;s<4;s++){
+      const k0=Math.ceil((t-590-OF[s])/PER),k1=Math.floor((t-OF[s])/PER);
+      for(let k=k0;k<=k1;k++){
+        const id=s*1000+k+50,age=t-(OF[s]+k*PER);if(age<0)continue;
+        if(S.popped.has(id))continue;
+        const y=660-SPD*age;if(y<30)continue;
+        const r=15+((id*7)%4)*2;
+        bs.push({id,x:SP[s]+14*Math.sin(age*.03+id),y,r,red:((id*5+s)%3)===0&&age>60});
+      }
+    }
+    S.bs=bs;
+    if(S.puff>0)S.puff--;
+    if(t===25)say('Bubble ke upar se kood kar usay phodo.');
+    if(P.y<430&&!S.s2){S.s2=1;say('Laal bubble bilkul safe hai, seedha chhoo lo.')}
+    if(P.y<300&&!S.s3){S.s3=1;say('Bubble pakar le to jump karke nikal jao.')}
+    // pichla tum laal bubble phodta hai
+    for(const g of ghosts){const q=gpos(g);if(!q)continue;
+      for(const b of bs)if(b.red&&Math.hypot(b.x-(q[0]+7),b.y-(q[1]+9))<b.r+8){S.popped.add(b.id);burst(b.x,b.y,'#a9bbff',10)}}
+    if(S.cap!=null){
+      const b=bs.find(b=>b.id===S.cap);
+      if(!b||--S.capT<=0){if(b){S.popped.add(b.id);burst(b.x,b.y,'#c9b6ff',14);toast('Bubble phat gaya 🫧',60)}S.cap=null}
+      return;
+    }
+    const cx=P.x+7,cy=P.y+9;
+    for(const b of bs){
+      const nx=clamp(b.x,P.x+3,P.x+P.w-3),ny=clamp(b.y,P.y+3,P.y+P.h);
+      if(Math.hypot(b.x-nx,b.y-ny)>=b.r-2)continue;
+      if(b.red){S.popped.add(b.id);burst(b.x,b.y,'#ff4d6d',16);return die('Laal bubble tha, ukhaad diya 💥')}
+      if(P.vy>.5&&P.y+P.h<b.y+b.r*.35){
+        S.popped.add(b.id);P.vy=-10.2;P.on=null;P.coy=0;P.jmp=false;burst(b.x,b.y-b.r*.5,'#ffffff',12);snd(880,.08,'sine',.07);S.pc++;
+        if(S.pc===1)toast('Pop! Bubble par se kood kar uchhalte ho 🫧',90);
+      }else{
+        S.cap=b.id;S.capDx=clamp(cx-b.x,-b.r+9,b.r-9);S.capT=90;jumpBuf=0;P.vx=0;P.vy=0;P.on=null;
+        toast('Bubble ne pakar liya! Jump dabao 😮',80);snd(330,.1,'triangle',.05);
+      }
+      break;
+    }
+  },
+  drawWorld(S){
+    for(const b of S.bs||[]){
+      const cap=S.cap===b.id;
+      ctx.save();
+      const g=ctx.createRadialGradient(b.x-b.r*.35,b.y-b.r*.4,b.r*.1,b.x,b.y,b.r);
+      if(b.red){g.addColorStop(0,'rgba(255,200,210,.9)');g.addColorStop(1,'rgba(255,60,100,.75)')}
+      else{g.addColorStop(0,'rgba(255,255,255,.85)');g.addColorStop(1,cap?'rgba(190,150,255,.55)':'rgba(150,200,255,.35)')}
+      ctx.fillStyle=g;ctx.beginPath();ctx.arc(b.x,b.y,b.r,0,6.3);ctx.fill();
+      ctx.strokeStyle=b.red?'#ff2d55':'rgba(255,255,255,.9)';ctx.lineWidth=b.red?2:1.5;ctx.stroke();
+      ctx.fillStyle='rgba(255,255,255,.9)';ctx.beginPath();ctx.ellipse(b.x-b.r*.35,b.y-b.r*.4,b.r*.18,b.r*.1,-.6,0,6.3);ctx.fill();
+      if(b.red){ctx.strokeStyle='#ff2d55';ctx.lineWidth=2;for(let a=0;a<6;a++){const an=a*1.047+frame*.04;ctx.beginPath();ctx.moveTo(b.x+Math.cos(an)*b.r,b.y+Math.sin(an)*b.r);ctx.lineTo(b.x+Math.cos(an)*(b.r+5),b.y+Math.sin(an)*(b.r+5));ctx.stroke()}}
+      ctx.restore();
+    }
+    if(S.puff>0){ctx.strokeStyle=`rgba(255,255,255,${S.puff/22})`;ctx.lineWidth=3;ctx.beginPath();ctx.arc(P.x+7,P.y+9,130*(1-S.puff/22),0,6.3);ctx.stroke()}
   }}
+,
+{ app:'Blokkies',icon:'🧱',head:'#1d2e63',bg:'#0b1226',ghost:'harmless',act:'🔄',
+  hint:'Blocks upar se girte hain. Unke landing ka saya dekho, neeche mat khade ho. Gire hue blocks ki seerhi bana kar upar exit tak chadho.',
+  spawn:{x:30,y:582},
+  build(){
+    const g=[];for(let r=0;r<TR;r++){const row=Array(TC).fill(0);if(r<10)for(let c=11;c<TC;c++)row[c]=6;g.push(row)}
+    const S0={plats:[Pl(0,600,360,{h:40,kind:'ground'})],spikes:[],hazards:[],walls:[],door:{x:322,y:324,w:28,h:36},
+      g,solids:[],pcs:[],ps:0,ch:2,cl:0,warn:0};
+    solidsOf(S0);return S0},
+  action(S){
+    if(S.ch<=0){toast('Rotate khatam 🔄');return}
+    let best=null,bd=1e9;
+    for(const p of S.pcs){if(p.type==='O')continue;const d=Math.abs(p.col*TCELL+12-(P.x+7));if(d<bd){bd=d;best=p}}
+    if(!best){toast('Ghumane layak block nahi hai 🔄');return}
+    S.ch--;best.type=best.type==='I'?'H':'I';if(best.type==='H')best.col=Math.min(best.col,TC-4);
+    best.y=Math.min(best.y,TOP+400);
+    toast('🔄 Block ghoom gaya',70);snd(600,.08,'triangle',.06);
+  },
+  update(S){
+    if(t===25)say('Neeche mat ruko. Blocks par chadh kar upar jao.');
+    if(t===330&&!S.clSaid){say('Poori row ban jaye to khushi manao 🎉')}
+    // spawn
+    while(S.ps<TSCRIPT.length&&TSCRIPT[S.ps][0]<=t){const [,type,col]=TSCRIPT[S.ps];S.ps++;
+      S.pcs.push({type,col,y:TOP-TSH[type].r*TCELL,vy:TV,color:TCOL[S.ps%5]})}
+    const hb={x:P.x+3,y:P.y+3,w:P.w-6,h:P.h-4};
+    const tops=colTops(S);
+    for(const p of S.pcs.slice()){
+      const sh=TSH[p.type];let d=1e9;
+      for(const [dc,dr] of sh.c){const cc=p.col+dc;d=Math.min(d,tops[cc]-(p.y+(dr+1)*TCELL))}
+      if(d<=p.vy){p.y+=Math.max(0,d);lockPiece(S,p);S.pcs.splice(S.pcs.indexOf(p),1);
+        burst(p.col*TCELL+sh.w*12,p.y+sh.r*12,'#9fb4ff',6);snd(120,.05,'square',.04)}
+      else p.y+=p.vy;
+    }
+    // kuchalna
+    for(const p of S.pcs)for(const [dc,dr] of TSH[p.type].c){
+      if(ov(hb,{x:(p.col+dc)*TCELL,y:p.y+dr*TCELL,w:TCELL,h:TCELL}))return die('Block ne kuchal diya 🧱');
+    }
+    for(const q of S.solids)if(ov(hb,q))return die('Blocks ke beech phans gaye 🧱');
+  },
+  drawWorld(S){
+    // saaya (landing preview)
+    const tops=colTops(S);
+    for(const p of S.pcs){
+      const sh=TSH[p.type];let d=1e9;
+      for(const [dc,dr] of sh.c)d=Math.min(d,tops[p.col+dc]-(p.y+(dr+1)*TCELL));
+      const gy=p.y+Math.max(0,d);
+      const hot=Math.abs(P.x+7-(p.col*TCELL+sh.w*12))<sh.w*12+14&&P.y+9>p.y;
+      ctx.save();ctx.setLineDash([5,4]);ctx.lineWidth=2;ctx.strokeStyle=hot?'rgba(255,80,100,.95)':'rgba(255,255,255,.35)';
+      ctx.fillStyle=hot?'rgba(255,60,90,.16)':'rgba(255,255,255,.05)';
+      for(const [dc,dr] of sh.c){const x=(p.col+dc)*TCELL,y=gy+dr*TCELL;ctx.fillRect(x,y,TCELL,TCELL);ctx.strokeRect(x+1,y+1,TCELL-2,TCELL-2)}
+      ctx.restore();
+    }
+    for(let r=0;r<TR;r++)for(let c=0;c<TC;c++){const v=S.g[r][c];if(!v)continue;tcell(c*TCELL,TFLOOR-(r+1)*TCELL,v===6?'#3b4f8f':TCOL[(v-1)%5],v===6)}
+    for(const p of S.pcs)for(const [dc,dr] of TSH[p.type].c)tcell((p.col+dc)*TCELL,p.y+dr*TCELL,p.color,false);
+    if(S.cl>0){S.cl--;ctx.fillStyle=`rgba(255,255,255,${S.cl/14*.35})`;ctx.fillRect(0,TOP,W,H-TOP)}
+  }}
+
 ];
 
 /* ---------- flow ---------- */
-function startLevel(i){unlock(i);levelIdx=i;L=LEVELS[i];ghosts=[];attempts=0;resetAttempt();state='play'}
+function startLevel(i){unlock(i);levelIdx=i;L=LEVELS[i];ghosts=[];attempts=0;lvFrames=0;resetAttempt();state='play'}
 function resetAttempt(){
   S=L.build();P={x:L.spawn.x,y:L.spawn.y,w:14,h:18,vx:0,vy:0,on:null,coy:0,face:1,alive:true,jmp:false};
   t=0;tg=0;FZ=false;rec=[];started=false;attempts++;jumpBuf=0;sirri=null;actionReq=false;
@@ -261,11 +410,11 @@ function resetAttempt(){
 function pushGhost(){const hp=L.ghost==='helper';if(rec.length>(hp?20:8)){ghosts.push(rec);if(ghosts.length>(hp?4:3))ghosts.shift()}}
 function die(msg){
   if(!P.alive)return;P.alive=false;deaths++;deathsBy[levelIdx]++;deadT=42;
-  burst(P.x+7,P.y+9,'#ffcf33',22);snd(140,.25,'sawtooth',.06);
+  burst(P.x+7,P.y+9,'#ffcf33',22);snd(140,.25,'sawtooth',.06);shake=9;
   toast(msg&&Math.random()<.8?msg:LINES[Math.random()*LINES.length|0]);
   if(L.ghost!=='helper')pushGhost();
 }
-function win(){state='trans';transT=70;snd(523,.1,'square',.05);setTimeout(()=>snd(784,.18,'square',.05),110)}
+function win(){const sec=lvFrames/60,old=bests[levelIdx],nb=!old||sec<old;if(nb){bests[levelIdx]=sec;try{localStorage.setItem('pka_best2',JSON.stringify(bests))}catch(e){}}lastRes={sec,best:bests[levelIdx],nb,d:deathsBy[levelIdx]};state='trans';transT=70;snd(523,.1,'square',.05);setTimeout(()=>snd(784,.18,'square',.05),110)}
 function gpos(g){
   const i=tg-(L.ghost==='chase'?45:0);
   if(i<0)return null;
@@ -275,22 +424,24 @@ function gpos(g){
 
 /* ---------- menu ---------- */
 let maxLv=0,menuSel=0,menuFrom='play';
-try{maxLv=clamp(+localStorage.getItem('pka_max2')||0,0,3)}catch(e){}
+try{maxLv=clamp(+localStorage.getItem('pka_max2')||0,0,LEVELS.length-1)}catch(e){}
 function unlock(i){if(i>maxLv){maxLv=i;try{localStorage.setItem('pka_max2',maxLv)}catch(e){}}}
 function openMenu(){menuFrom=state;menuSel=state==='end'?0:levelIdx;K.l=K.r=K.j=false;state='menu';snd(440,.06,'sine',.05)}
 function closeMenu(){state=menuFrom;anyPress=false;jumpBuf=0}
-function pickLevel(i){if(i>maxLv){toast('Pehle pichli app khatam karo 🔒',70);snd(180,.15,'square',.04);return}if(menuFrom==='end'){deaths=0;deathsBy=[0,0,0,0]}startLevel(i);toast(`Level ${i+1} 🎮`,50)}
-const ICONS=[[110,232],[250,232],[110,372],[250,372]];
+function pickLevel(i){if(i>=LEVELS.length){toast('Yeh app jald aa rahi hai ⏳',70);snd(180,.15,'square',.04);return}if(i>maxLv){toast('Pehle pichli app khatam karo 🔒',70);snd(180,.15,'square',.04);return}if(menuFrom==='end'){deaths=0;deathsBy=Array(TOTAL).fill(0)}startLevel(i);toast(`Level ${i+1} 🎮`,50)}
+const ICONS=[];for(let i=0;i<TOTAL;i++)ICONS.push([45+90*(i%4),176+106*Math.floor(i/4)]);
+const PLAN=[null,null,null,null,null,null,{app:'No Internet',icon:'📶',head:'#444'},{app:'Music',icon:'🎵',head:'#444'},{app:'Raasta',icon:'🗺️',head:'#444'},{app:'Phone Hang',icon:'💥',head:'#444'}];
 function menuTap(x,y){
-  ICONS.forEach(([cx,cy],i)=>{if(Math.abs(x-cx)<46&&Math.abs(y-cy-8)<56){menuSel=i;pickLevel(i)}});
-  if(y>440&&y<486&&x>70&&x<290)openFb();
-  if(y>498&&y<550&&x>80&&x<280)closeMenu();
+  ICONS.forEach(([cx,cy],i)=>{if(Math.abs(x-cx)<44&&Math.abs(y-cy-6)<52){menuSel=i;pickLevel(i)}});
+  if(y>492&&y<538&&x>70&&x<290)openFb();
+  if(y>548&&y<596&&x>80&&x<280)closeMenu();
 }
 function menuKey(e){
   const c=e.code;e.preventDefault();if(e.repeat)return;
-  if(c==='ArrowLeft'||c==='KeyA')menuSel=(menuSel+3)%4;
-  else if(c==='ArrowRight'||c==='KeyD')menuSel=(menuSel+1)%4;
-  else if(c==='ArrowUp'||c==='ArrowDown'||c==='KeyW'||c==='KeyS')menuSel=(menuSel+2)%4;
+  if(c==='ArrowLeft'||c==='KeyA')menuSel=(menuSel+TOTAL-1)%TOTAL;
+  else if(c==='ArrowRight'||c==='KeyD')menuSel=(menuSel+1)%TOTAL;
+  else if(c==='ArrowUp'||c==='KeyW')menuSel=(menuSel+TOTAL-4)%TOTAL;
+  else if(c==='ArrowDown'||c==='KeyS')menuSel=(menuSel+4)%TOTAL;
   else if(c==='Space'||c==='Enter')pickLevel(menuSel);
   else return;
   snd(600,.03,'square',.02);
@@ -310,12 +461,12 @@ function step(){
     return;
   }
   if(state==='menu'){anyPress=false;return}
-  if(state==='end'){unlock(3);if(anyPress&&transT<=0){anyPress=false;deaths=0;deathsBy=[0,0,0,0];lockTries=1;startLevel(0)}anyPress=false;if(transT>0)transT--;return}
+  if(state==='end'){unlock(LEVELS.length-1);if(anyPress&&transT<=0){anyPress=false;deaths=0;deathsBy=Array(TOTAL).fill(0);lockTries=1;startLevel(0)}anyPress=false;if(transT>0)transT--;return}
   if(state==='trans'){if(--transT<=0){if(levelIdx+1<LEVELS.length)startLevel(levelIdx+1);else{state='end';transT=40}}anyPress=false;return}
   if(restartReq){restartReq=false;if(P.alive){if(L.ghost==='helper'&&rec.length<=20){toast('Pehle charger tak chalo, phir R dabao 🔌')}else{pushGhost();burst(P.x+7,P.y+9,'#9fb4ff');resetAttempt();toast('Pichla tum ab ghost hai 👻',70)}}}
   if(!P.alive){if(--deadT<=0)resetAttempt();return}
   if(!started){if(K.l||K.r||jumpBuf>0||anyPress)started=true;anyPress=false;if(!started)return}
-  t++;
+  t++;lvFrames++;
   if(actionReq){actionReq=false;if(L.act&&L.action)L.action(S)}
   FZ=S.freeze>0;if(FZ)S.freeze--;else tg++;
   physics();if(!P.alive)return;
@@ -333,7 +484,16 @@ function step(){
   const hideDoor=levelIdx===3&&S.plats[6].off&&S.door.x>150;
   if(S.door&&ov(P,S.door)&&!hideDoor){if(!(L.onDoor&&L.onDoor(S)))win()}
 }
+function physCap(){
+  const b=(S.bs||[]).find(b=>b.id===S.cap);
+  if(!b){S.cap=null;P.on=null;return}
+  const dir=(K.r?1:0)-(K.l?1:0);
+  S.capDx=clamp((S.capDx||0)+dir*1.4,-b.r+9,b.r-9);
+  P.x=b.x-7+S.capDx;P.y=b.y-9;P.vx=0;P.vy=0;P.on=null;
+  if(jumpBuf>0){jumpBuf=0;S.popped.add(S.cap);S.cap=null;P.vy=-5;burst(b.x,b.y,'#c9b6ff',14);snd(660,.08,'sine',.06)}
+}
 function physics(){
+  if(S.cap!=null){physCap();return}
   const dir=(K.r?1:0)-(K.l?1:0);
   P.vx+=(dir*2.7-P.vx)*.4;if(dir)P.face=dir;
   if(P.on)P.coy=6;else if(P.coy>0)P.coy--;
@@ -341,10 +501,12 @@ function physics(){
   if(P.vy>=0)P.jmp=false;
   P.vy+=(P.jmp&&P.vy<0&&!K.j)?1:.5;if(P.vy>11)P.vy=11;
   P.x+=P.vx;
-  for(const w of S.walls){if(w.off)continue;if(ov(P,w)){P.x=(P.x+P.w/2<w.x+w.w/2)?w.x-P.w:w.x+w.w;P.vx=0}}
+  const sol=S.solids?S.solids.filter(q=>Math.abs(q.x+12-(P.x+7))<44&&Math.abs(q.y+12-(P.y+9))<70):[];
+  for(const w of S.walls.concat(sol)){if(w.off)continue;if(ov(P,w)){P.x=(P.x+P.w/2<w.x+w.w/2)?w.x-P.w:w.x+w.w;P.vx=0}}
   P.x=clamp(P.x,0,W-P.w);
-  const pb=P.y+P.h;P.y+=P.vy;P.on=null;
-  if(P.vy>=0)for(const p of S.plats){
+  const pb=P.y+P.h,pt=P.y;P.y+=P.vy;P.on=null;
+  if(P.vy<0)for(const q of sol){if(P.x+P.w>q.x+1&&P.x<q.x+q.w-1&&P.y<q.y+q.h&&pt>=q.y+q.h-.5){P.y=q.y+q.h;P.vy=0}}
+  if(P.vy>=0)for(const p of S.plats.concat(sol)){
     if(p.off)continue;
     if(P.x+P.w>p.x+2&&P.x<p.x+p.w-2&&pb<=p.y+.5&&P.y+P.h>=p.y){P.y=p.y-P.h;P.vy=0;P.on=p;break}
   }
@@ -376,7 +538,7 @@ function drawHeader(){
   txt(L.icon,40,44,18,c,'center');
   txt(L.app,58,44,15,c,'left',700);
   txt('Apps',22,58,8,levelIdx===3?'#007aff':'rgba(255,255,255,.6)','center',700);
-  txt(`Level ${levelIdx+1}/4`,346,44,11,levelIdx===3?'#666':'rgba(255,255,255,.7)','right',600);
+  txt(`Level ${levelIdx+1}/${TOTAL}`,346,44,11,levelIdx===3?'#666':'rgba(255,255,255,.7)','right',600);
 }
 function drawBg(){
   ctx.fillStyle=L.bg;ctx.fillRect(0,TOP,W,H-TOP);
@@ -386,6 +548,15 @@ function drawBg(){
     ctx.globalAlpha=.16;ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(255,150,44,0,6.3);ctx.fill();ctx.globalAlpha=1;
     txt('👩',255,150,46,'#fff');txt('Ammi ❤️',255,212,15,'rgba(255,255,255,.55)','center',700);
     txt('calling...',255,232,12,'rgba(255,255,255,.4)','center',500);
+  }
+  if(levelIdx===4){
+    const g=ctx.createLinearGradient(0,TOP,0,H);g.addColorStop(0,'#f6dcff');g.addColorStop(1,'#cfe6ff');ctx.fillStyle=g;ctx.fillRect(0,TOP,W,H-TOP);
+    ctx.fillStyle='rgba(255,255,255,.35)';for(let i=0;i<9;i++){const x=(i*83+30)%W,y=TOP+60+((i*131+frame*.15)%(H-TOP-80));ctx.beginPath();ctx.arc(x,H-((y-TOP)%(H-TOP-30)),6+(i%3)*5,0,6.3);ctx.fill()}
+  }
+  if(levelIdx===5){
+    ctx.fillStyle='#0b1226';ctx.fillRect(0,TOP,W,H-TOP);ctx.strokeStyle='rgba(120,160,255,.07)';ctx.lineWidth=1;
+    for(let x=0;x<=W;x+=24){ctx.beginPath();ctx.moveTo(x,TOP);ctx.lineTo(x,600);ctx.stroke()}
+    for(let y=600;y>=TOP;y-=24){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}
   }
   if(levelIdx===3){
     const rows=['General','Display & Brightness','Privacy','Software Update'];
@@ -413,8 +584,8 @@ function drawPlat(p){
     ctx.globalAlpha=1;return;
   }
   if(p.kind==='ground'){
-    ctx.fillStyle=lv===3?'#d9dce3':lv===2?'#3a3d44':'#0f1622';ctx.fillRect(p.x,p.y,p.w,p.h);
-    ctx.fillStyle=lv===3?'#bfc3cc':lv===2?'#55595f':'#2c3a52';ctx.fillRect(p.x,p.y,p.w,3);return;
+    ctx.fillStyle=lv===3?'#d9dce3':lv===2?'#3a3d44':lv===4?'#d9c9ff':lv===5?'#16264a':'#0f1622';ctx.fillRect(p.x,p.y,p.w,p.h);
+    ctx.fillStyle=lv===3?'#bfc3cc':lv===2?'#55595f':lv===4?'#b9a3ff':lv===5?'#2f4a86':'#2c3a52';ctx.fillRect(p.x,p.y,p.w,3);return;
   }
   if(p.kind==='accept'){
     ctx.fillStyle='#34c759';rr(p.x,p.y-8,p.w,16,8);ctx.fill();txt('📞',p.x+p.w/2,p.y,12,'#fff');return;
@@ -427,16 +598,16 @@ function drawPlat(p){
   }
   const fading=p.vanish&&p.stand>0;
   if(fading)ctx.globalAlpha=Math.max(.25,1-p.stand/p.vanish*.75);
-  ctx.fillStyle=lv===1?'rgba(255,255,255,.3)':lv===3?'#fff':'#555';
+  ctx.fillStyle=lv===1?'rgba(255,255,255,.3)':(lv===3||lv===4)?'#fff':'#555';
   rr(p.x,p.y,p.w,14,7);ctx.fill();
-  if(lv===3){ctx.strokeStyle='#d1d1d6';ctx.lineWidth=1;rr(p.x,p.y,p.w,14,7);ctx.stroke()}
+  if(lv===3||lv===4){ctx.strokeStyle=lv===4?'#b9a3ff':'#d1d1d6';ctx.lineWidth=lv===4?2:1;rr(p.x,p.y,p.w,14,7);ctx.stroke()}
   if(p.label)txt(p.label,p.x+p.w/2,p.y+7,9.5,lv===3?'#007aff':'#ddd','center',600);
   ctx.globalAlpha=1;
 }
 function drawSpikes(s){
-  ctx.fillStyle=levelIdx===3?'#ff3b30':levelIdx===2?'#8a8f99':'#ff5a6e';
+  ctx.fillStyle=levelIdx===3?'#ff3b30':levelIdx===2?'#8a8f99':levelIdx===4?'#ff4d6d':'#ff5a6e';
   const n=Math.max(1,Math.round(s.w/12)),w=s.w/n;
-  for(let i=0;i<n;i++){ctx.beginPath();ctx.moveTo(s.x+i*w,s.y+s.h);ctx.lineTo(s.x+i*w+w/2,s.y);ctx.lineTo(s.x+(i+1)*w,s.y+s.h);ctx.fill()}
+  for(let i=0;i<n;i++){ctx.beginPath();if(s.down){ctx.moveTo(s.x+i*w,s.y);ctx.lineTo(s.x+i*w+w/2,s.y+s.h);ctx.lineTo(s.x+(i+1)*w,s.y)}else{ctx.moveTo(s.x+i*w,s.y+s.h);ctx.lineTo(s.x+i*w+w/2,s.y);ctx.lineTo(s.x+(i+1)*w,s.y+s.h)}ctx.fill()}
 }
 function drawHaz(h){
   if(h.kind==='notif'){
@@ -541,33 +712,35 @@ function drawLock(){
 }
 function drawMenu(){
   const g=ctx.createLinearGradient(0,0,W,H);g.addColorStop(0,'#1d2b4a');g.addColorStop(1,'#0c1220');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
-  txt('Apps',180,110,30,'#fff','center',800);
-  txt('Kaunsi app kholni hai?',180,142,13,'rgba(255,255,255,.65)','center',500);
-  LEVELS.forEach((lv,i)=>{
-    const [cx,cy]=ICONS[i],lock=i>maxLv,sel=i===menuSel;
-    if(sel&&!coarse){ctx.strokeStyle='#ffcf33';ctx.lineWidth=3;rr(cx-44,cy-44,88,88,24);ctx.stroke()}
-    ctx.fillStyle=lock?'#3a4050':(i===3?'#f6f6f8':lv.head);rr(cx-36,cy-36,72,72,18);ctx.fill();
-    ctx.strokeStyle='rgba(255,255,255,.18)';ctx.lineWidth=1.5;rr(cx-36,cy-36,72,72,18);ctx.stroke();
-    ctx.globalAlpha=lock?.35:1;txt(lv.icon,cx,cy,34,'#fff');ctx.globalAlpha=1;
-    if(lock)txt('🔒',cx+26,cy-26,16,'#fff');
-    txt(`${i+1}. ${lv.app}`,cx,cy+54,12,lock?'rgba(255,255,255,.4)':'#fff','center',600);
-  });
-  ctx.fillStyle='rgba(255,207,51,.18)';rr(80,446,200,40,20);ctx.fill();
-  txt('📋 Feedback do',180,466,13,'#ffcf33','center',700);
-  ctx.fillStyle='rgba(255,255,255,.14)';rr(80,502,200,46,23);ctx.fill();
-  txt(menuFrom==='end'?'‹ Wapas':'‹ Wapas khelo',180,525,14,'#fff','center',700);
-  txt(coarse?'Khuli hui app par tap karo':'← → chuno · Space kholo · F feedback · Esc wapas',180,590,11,'rgba(255,255,255,.5)','center',500);
+  txt('Apps',180,84,28,'#fff','center',800);
+  txt('Kaunsi app kholni hai?',180,112,13,'rgba(255,255,255,.65)','center',500);
+  for(let i=0;i<TOTAL;i++){
+    const lv=LEVELS[i]||PLAN[i],[cx,cy]=ICONS[i],soon=i>=LEVELS.length,lock=soon||i>maxLv,sel=i===menuSel;
+    if(sel&&!coarse){ctx.strokeStyle='#ffcf33';ctx.lineWidth=3;rr(cx-37,cy-37,74,74,20);ctx.stroke()}
+    ctx.fillStyle=lock?'#3a4050':(i===3||i===4?'#f6f6f8':lv.head);rr(cx-31,cy-31,62,62,16);ctx.fill();
+    ctx.strokeStyle='rgba(255,255,255,.18)';ctx.lineWidth=1.5;rr(cx-31,cy-31,62,62,16);ctx.stroke();
+    ctx.globalAlpha=lock?.35:1;txt(lv.icon,cx,cy,28,'#fff');ctx.globalAlpha=1;
+    if(lock)txt(soon?'⏳':'🔒',cx+23,cy-23,13,'#fff');
+    txt(`${i+1}`,cx,cy+44,11,lock?'rgba(255,255,255,.4)':'#fff','center',700);
+    txt(soon?'Jald':lv.app.replace(/ .*$/,''),cx,cy+57,10,lock?'rgba(255,255,255,.4)':'rgba(255,255,255,.8)','center',500);
+    if(!lock&&bests[i])txt('⏱'+bests[i].toFixed(0)+'s',cx,cy-40,9,'#ffd84a','center',600);
+  }
+  ctx.fillStyle='rgba(255,207,51,.18)';rr(80,496,200,40,20);ctx.fill();
+  txt('📋 Feedback do',180,516,13,'#ffcf33','center',700);
+  ctx.fillStyle='rgba(255,255,255,.14)';rr(80,552,200,44,22);ctx.fill();
+  txt(menuFrom==='end'?'‹ Wapas':'‹ Wapas khelo',180,574,14,'#fff','center',700);
+  txt(coarse?'Khuli hui app par tap karo':'← → ↑ ↓ chuno · Space kholo · F feedback · Esc wapas',180,620,11,'rgba(255,255,255,.5)','center',500);
 }
 function drawEnd(){
   const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#0f7a68');g.addColorStop(1,'#0b2f3a');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
   txt('‹ Apps',14,44,14,'rgba(255,255,255,.8)','left',700);
-  txt('🎉',180,130,60,'#fff');txt('Sab apps band!',180,200,30,'#fff','center',800);
-  txt('Tum phone se nikal aaye.',180,234,14,'rgba(255,255,255,.8)','center',500);
+  txt('🎉',180,130,60,'#fff');txt('Abhi tak ki apps band!',180,200,24,'#fff','center',800);
+  txt('Agli apps jald aa rahi hain...',180,234,14,'rgba(255,255,255,.8)','center',500);
   ctx.fillStyle='rgba(255,255,255,.12)';rr(50,262,260,170,20);ctx.fill();
   txt(`💀 ${deaths}`,180,300,38,'#fff','center',800);txt('baar mare',180,334,13,'rgba(255,255,255,.75)','center',600);
-  deathsBy.forEach((n,i)=>txt(`L${i+1}  ${n}`,84+i*64,372,13,'rgba(255,255,255,.85)','center',700));
+  deathsBy.slice(0,LEVELS.length).forEach((n,i)=>txt(`L${i+1}  ${n}`,84+(i%3)*96,366+Math.floor(i/3)*18,12,'rgba(255,255,255,.85)','center',700));
   const r=deaths<10?'Pro gamer 😎':deaths<30?'Theek thaak 🙂':'Pichla tum tumse behtar tha 👻';
-  txt(r,180,408,13,'#ffd84a','center',700);
+  txt(r,180,420,13,'#ffd84a','center',700);
   wrap('Screenshot lo aur doston ko challenge karo: kya woh tumse kam baar mar sakte hain?',180,458,260,17,12,'rgba(255,255,255,.75)');
   ctx.fillStyle='rgba(255,207,51,.2)';rr(60,500,240,40,20);ctx.fill();txt('📋 Feedback do',180,520,14,'#ffcf33','center',700);
   if(transT<=0)txt(coarse?'Dobara khelne ke liye tap karo':'Dobara khelne ke liye koi key dabao',180,580,12,`rgba(255,255,255,${.55+.45*Math.sin(frame*.08)})`,'center',600);
@@ -580,6 +753,7 @@ function syncBtn(){
 }
 function draw(){
   ctx.setTransform(K_SCALE,0,0,K_SCALE,0,0);ctx.clearRect(0,0,W,H);
+  if(shake>0){ctx.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);shake*=.8;if(shake<.6)shake=0}
   syncBtn();
   if(state==='lock'){drawLock();drawStatus();drawToast();return}
   if(state==='menu'){drawMenu();drawStatus();drawToast();return}
@@ -587,6 +761,7 @@ function draw(){
   drawBg();
   for(const p of S.plats)drawPlat(p);
   for(const s of S.spikes)drawSpikes(s);
+  if(L.drawWorld)L.drawWorld(S);
   if(levelIdx===2){
     const pr=(pl,on,fk)=>{ctx.fillStyle=on?'#34c759':'#8e8e93';rr(pl.x,pl.y,pl.w,pl.h,3);ctx.fill();txt(fk&&frame%30<10?'⚡':'🔌',pl.x+pl.w/2,pl.y-10,14,'#fff');if(fk&&S.lit>0)txt('⚠️',pl.x+pl.w/2,pl.y-27,14,'#fff')};
     pr(S.plateA,S.A);pr(S.plateB,S.B);pr(S.fake,false,true);
@@ -597,6 +772,7 @@ function draw(){
   drawGhosts();
   if(P.alive)drawGuy(P.x,P.y,P.face,'#ffcf33');
   for(const h of S.hazards)drawHaz(h);
+  if(L.drawFront)L.drawFront(S);
   if(levelIdx===2)drawDark();
   if(levelIdx===1&&S.call>0)drawCall();
   if(levelIdx===3&&S.fake>0){
@@ -613,14 +789,15 @@ function draw(){
   if(state==='trans'){
     ctx.fillStyle=`rgba(0,0,0,${Math.min(.85,(70-transT)/30)})`;ctx.fillRect(0,TOP,W,H-TOP);
     txt('✅ App band!',180,300,28,'#fff','center',800);
-    txt(levelIdx<3?'Agli app khul rahi hai...':'Bas aakhri...',180,338,13,'rgba(255,255,255,.75)','center',600);
+    txt(levelIdx<LEVELS.length-1?'Agli app khul rahi hai...':'Bas aakhri...',180,338,13,'rgba(255,255,255,.75)','center',600);
+    if(lastRes){txt(`⏱ ${lastRes.sec.toFixed(1)}s   💀 ${lastRes.d}`,180,372,14,'#fff','center',700);txt(lastRes.nb?'🏆 Naya best!':`Best: ${lastRes.best.toFixed(1)}s`,180,398,13,lastRes.nb?'#ffd84a':'rgba(255,255,255,.7)','center',700)}
   }
   drawToast();
 }
 
 /* ---------- loop ---------- */
-const m=location.hash.match(/^#level-(\d)$/);
-if(m){lockTries=1;startLevel(clamp(+m[1]-1,0,3))}
+const m=location.hash.match(/^#level-(\d+)$/);
+if(m){lockTries=1;startLevel(clamp(+m[1]-1,0,LEVELS.length-1))}
 let last=performance.now(),acc=0;
 function loop(now){acc+=Math.min(100,now-last);last=now;while(acc>=1000/60){step();acc-=1000/60}draw();requestAnimationFrame(loop)}
 requestAnimationFrame(loop);
