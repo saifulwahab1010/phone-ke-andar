@@ -20,6 +20,7 @@ canvas{display:block;border-radius:28px;background:#000}
 .grp{display:flex;gap:10px;align-items:center}
 .btn{width:64px;height:64px;border-radius:50%;background:var(--btn);border:2px solid var(--line);color:#fff;font-size:26px;display:flex;align-items:center;justify-content:center}
 .btn.sm{width:50px;height:50px;font-size:20px}
+.btn[data-k=j]{width:84px;height:84px;font-size:32px}
 .btn.on{background:#3b4666;border-color:#6b78a3}
 #fb{position:fixed;inset:0;background:rgba(5,6,10,.85);display:flex;align-items:center;justify-content:center;z-index:9;touch-action:auto}
 #fb .panel{width:min(430px,94vw);background:#1a2030;border:1px solid var(--line);border-radius:18px;padding:14px}
@@ -44,8 +45,8 @@ canvas{display:block;border-radius:28px;background:#000}
 </div>
 <div id="fb" hidden>
   <div class="panel">
-    <h3>📋 Feedback</h3>
-    <p>Jawab likho, phir Copy dabao aur mujhe bhej do. Shukriya!</p>
+    <h3 id="fbh">📋 Feedback</h3>
+    <p id="fbp">Jawab likho, phir Copy dabao aur mujhe bhej do. Shukriya!</p>
     <textarea id="fbt" spellcheck="false"></textarea>
     <div class="row"><button id="fbc" class="go">Copy</button><button id="fbx">Band karo</button></div>
   </div>
@@ -57,11 +58,12 @@ const cv=document.getElementById('c'),ctx=cv.getContext('2d');
 const coarse=matchMedia('(pointer:coarse)').matches;
 if(coarse)document.body.classList.add('coarse');
 let K_SCALE=1;
+let QCAP=2;
 function fit(){
   const ctrlH=coarse?96:34,aw=innerWidth-34,ah=innerHeight-ctrlH-40;
   const s=Math.max(.3,Math.min(aw/W,ah/H,1.35));
   cv.style.width=W*s+'px';cv.style.height=H*s+'px';
-  const d=(window.devicePixelRatio||1)*s;
+  const d=Math.min(window.devicePixelRatio||1,QCAP)*s;
   cv.width=Math.round(W*d);cv.height=Math.round(H*d);K_SCALE=cv.width/W;
 }
 addEventListener('resize',fit);fit();
@@ -70,34 +72,52 @@ addEventListener('resize',fit);fit();
 let audio=null;
 function initAudio(){if(audio)return;try{audio=new(window.AudioContext||window.webkitAudioContext)()}catch(e){}}
 function snd(f,d=.08,type='square',v=.04){
-  if(!audio)return;try{const o=audio.createOscillator(),g=audio.createGain();o.type=type;o.frequency.value=f;g.gain.value=v;
+  if(!audio||!PROF.sound)return;try{const o=audio.createOscillator(),g=audio.createGain();o.type=type;o.frequency.value=f;g.gain.value=v;
   g.gain.exponentialRampToValueAtTime(.0001,audio.currentTime+d);o.connect(g).connect(audio.destination);o.start();o.stop(audio.currentTime+d)}catch(e){}
 }
 
 /* ---------- input ---------- */
 const K={l:false,r:false,j:false};let jumpBuf=0,restartReq=false,actionReq=false,anyPress=false,fbOpen=false;
-function press(k){initAudio();anyPress=true;if(k==='R'){restartReq=true;return}if(k==='a'){actionReq=true;return}if(k==='j'&&!K.j)jumpBuf=7;K[k]=true}
+function press(k){initAudio();anyPress=true;if(k==='R'){restartReq=true;return}if(k==='a'){actionReq=true;return}if(k==='j')jumpBuf=7;K[k]=true}
 function release(k){if(k!=='R'&&k!=='a')K[k]=false}
 const map={ArrowLeft:'l',KeyA:'l',ArrowRight:'r',KeyD:'r',ArrowUp:'j',KeyW:'j',Space:'j',KeyR:'R',KeyX:'a',KeyE:'a'};
 addEventListener('keydown',e=>{
   if(fbOpen){if(e.code==='Escape')closeFb();return}
   if(e.code==='Escape'){e.preventDefault();if(state==='menu')closeMenu();else if(state==='play'||state==='end')openMenu();return}
   if(e.code==='KeyF'&&(state==='menu'||state==='end')){e.preventDefault();openFb();return}
+  if(state==='home'){e.preventDefault();if(e.repeat)return;if(e.code==='Escape')homeView='main';else if((e.code==='Space'||e.code==='Enter')&&homeView==='main')homeBtns()[0].fn();return}
   if(state==='menu'){menuKey(e);return}
   const k=map[e.code];
   if(k){e.preventDefault();if(!e.repeat)press(k)}else{initAudio();anyPress=true}});
 addEventListener('keyup',e=>{const k=map[e.code];if(k)release(k)});
-addEventListener('blur',()=>{K.l=K.r=K.j=false});
+addEventListener('blur',()=>dropAll());
+const held=new Map();
+function dropAll(){for(const h of held.values())h.b.classList.remove('on');held.clear();K.l=K.r=K.j=false}
 document.querySelectorAll('[data-k]').forEach(b=>{
-  const k=b.dataset.k;
-  const on=e=>{e.preventDefault();b.classList.add('on');press(k)};
-  const off=e=>{e.preventDefault();b.classList.remove('on');release(k)};
-  b.addEventListener('pointerdown',on);['pointerup','pointercancel','pointerleave'].forEach(n=>b.addEventListener(n,off));
+  b.addEventListener('pointerdown',e=>{
+    e.preventDefault();try{b.setPointerCapture(e.pointerId)}catch(_){}
+    b.classList.add('on');held.set(e.pointerId,{k:b.dataset.k,b});press(b.dataset.k);
+  });
 });
+const endP=e=>{
+  const h=held.get(e.pointerId);if(!h)return;held.delete(e.pointerId);h.b.classList.remove('on');
+  if(![...held.values()].some(v=>v.k===h.k))release(h.k);
+};
+['pointerup','pointercancel','lostpointercapture'].forEach(n=>addEventListener(n,endP,true));
+addEventListener('pointermove',e=>{
+  const h=held.get(e.pointerId);if(!h||(h.k!=='l'&&h.k!=='r'))return;
+  const el=document.elementFromPoint(e.clientX,e.clientY),b=el&&el.closest&&el.closest('[data-k]');
+  if(!b||b===h.b)return;const k=b.dataset.k;if(k!=='l'&&k!=='r')return;
+  h.b.classList.remove('on');if(![...held.values()].some(v=>v!==h&&v.k===h.k))release(h.k);
+  h.b=b;h.k=k;b.classList.add('on');press(k);
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)dropAll()});
+addEventListener('contextmenu',e=>e.preventDefault());
 cv.addEventListener('pointerdown',e=>{
   initAudio();if(fbOpen)return;
   const r=cv.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*W,y=(e.clientY-r.top)/r.height*H;
   if(state==='menu'){menuTap(x,y);return}
+  if(state==='home'){homeTap(x,y);return}
   if(state==='end'&&y>496&&y<542&&x>50&&x<310){openFb();return}
   if((state==='play'||state==='end')&&y>20&&y<68&&x<120){openMenu();return}
   anyPress=true;
@@ -106,15 +126,17 @@ cv.addEventListener('pointerdown',e=>{
 /* ---------- feedback ---------- */
 const fb=document.getElementById('fb'),fbt=document.getElementById('fbt'),fbc=document.getElementById('fbc');
 function fbText(){
-  const rows=LEVELS.map((l,i)=>`Level ${i+1} (${l.app.replace(' ❤️','')}): ${deathsBy[i]} baar mare`).join('\n');
-  return `📱 Phone Ke Andar: meri feedback\n\nTotal maut: ${deaths}\n${rows}\nSab se aage pohncha: Level ${maxLv+1}\n\nSab se mazedaar cheez:\n\n\nSab se mushkil ya unfair lagi:\n\n\nKya naya add karna chahiye:\n\n\nRating (1 se 10): `;
+  const en=PROF.lang==='en';
+  const rows=LEVELS.map((l,i)=>en?`Level ${i+1} (${T(l.app.replace(' ❤️',''))}): died ${deathsBy[i]} times`:`Level ${i+1} (${l.app.replace(' ❤️','')}): ${deathsBy[i]} baar mare`).join('\n');
+  return en?`📱 Inside The Phone: my feedback\n\nTotal deaths: ${deaths}\n${rows}\nFurthest level: ${maxLv+1}\n\nMost fun thing:\n\n\nMost difficult or unfair thing:\n\n\nWhat should be added:\n\n\nRating (1 to 10): `
+  :`📱 Phone Ke Andar: meri feedback\n\nTotal maut: ${deaths}\n${rows}\nSab se aage pohncha: Level ${maxLv+1}\n\nSab se mazedaar cheez:\n\n\nSab se mushkil ya unfair lagi:\n\n\nKya naya add karna chahiye:\n\n\nRating (1 se 10): `;
 }
 function openFb(){fbt.value=fbText();fbc.textContent='Copy';fb.hidden=false;fbOpen=true;K.l=K.r=K.j=false}
 function closeFb(){fb.hidden=true;fbOpen=false;anyPress=false}
 document.getElementById('fbx').onclick=closeFb;
 fbc.onclick=()=>{
-  const done=()=>{fbc.textContent='Copy ho gaya ✓';setTimeout(()=>fbc.textContent='Copy',1800)};
-  const fallback=()=>{try{fbt.focus();fbt.select();document.execCommand('copy');done()}catch(e){fbc.textContent='Text select karke khud copy karo'}};
+  const done=()=>{fbc.textContent=T('Copy ho gaya ✓');setTimeout(()=>fbc.textContent='Copy',1800)};
+  const fallback=()=>{try{fbt.focus();fbt.select();document.execCommand('copy');done()}catch(e){fbc.textContent=T('Text select karke khud copy karo')}};
   try{navigator.clipboard.writeText(fbt.value).then(done).catch(fallback)}catch(e){fallback()}
 };
 
@@ -124,8 +146,201 @@ const ov=(a,b)=>a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;
 const Pl=(x,y,w,o={})=>Object.assign({x,y,w,h:26},o);
 function rr(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath()}
 const FONT='system-ui,-apple-system,"Segoe UI",Roboto,"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
-function txt(s,x,y,size=12,col='#111',align='center',weight=600){ctx.font=`${weight} ${size}px ${FONT}`;ctx.fillStyle=col;ctx.textAlign=align;ctx.textBaseline='middle';ctx.fillText(s,x,y)}
+/* ---------- profile / language ---------- */
+const SUPPORT_URL='';
+let PROF={lang:'ur',sound:true,skin:0,streak:0,last:'',until:0,won:false};
+try{Object.assign(PROF,JSON.parse(localStorage.getItem('pka_prof')||'{}'))}catch(e){}
+function saveProf(){try{localStorage.setItem('pka_prof',JSON.stringify(PROF))}catch(e){}}
+const EN={
+'...mazaak tha 😂':'...just kidding 😂',
+'4 second mein exit tak pohncho, warna raasta band!':'Reach the exit in 4 seconds or the path closes!',
+'Aakhri app. Pichla tum peecha karega. 📸 (X) screenshot se sab kuch kuch der ke liye ruk jata hai.':'Final stretch. Your past self will chase you. 📸 (X) takes a screenshot and freezes everything for a moment.',
+'Aakhri app. Sirri ab dost nahi. Phone hang ho to controls ulte ho jate hain. ❌ (X) dabao to sab hazard khatam aur hang theek (2 baar).':'Final app. Sirri is no longer your friend. When the phone hangs, your controls flip. ❌ (X) clears every hazard and fixes the hang (2 uses).',
+'Ab pichla tum tumhara peecha karega. Ammi ka call aaye to ✈️ (X) dabao, call kat jayegi.':'Now your past self will chase you. When Mom calls, press ✈️ (X) and the call drops.',
+'Abbu bhi call kar rahe hain...':'Dad is calling too...',
+'Abbu 👔':'Dad 👔','Abbu':'Dad','Ammi ❤️':'Mom ❤️','Ammi':'Mom',
+'Abhi tak ki apps band!':'All current apps closed!',
+'Agli app khul rahi hai...':'Opening the next app...',
+'Agli apps jald aa rahi hain...':'More apps coming soon...',
+'Airplane mode band':'Airplane mode is off',
+'Airplane mode pehle hi use ho chuka':'Airplane mode already used',
+'Airplane mode: call nahi aayi 😌':'Airplane mode: no call came through 😌',
+'Ammi dekh rahi hain 👀':'Mom is watching 👀',
+'Ammi ka call decline?! 💀':"You declined Mom's call?! 💀",
+'Assalam o Alaikum 👋':'Hey there 👋',
+'Wsalam! Kya haal? 🙂':'Hey! How are you? 🙂',
+'Bars ke saath saath chalo, beat pakar lo.':'Move with the bars, catch the beat.',
+'Bas aakhri...':'Almost done...',
+'Bas karo yaar':'Come on, man',
+'Bhejo na message...':'Come on, send the message...',
+'Block ne kuchal diya 🧱':'Crushed by a block 🧱',
+'Blocks ke beech phans gaye 🧱':'Trapped between blocks 🧱',
+'Blocks upar se girte hain. Unke landing ka saya dekho, neeche mat khade ho. Gire hue blocks ki seerhi bana kar upar exit tak chadho.':"Blocks fall from above. Watch each landing shadow and don't stand under one. Build a staircase from fallen blocks and climb to the exit.",
+'Bohat qareeb thay! (nahi thay)':"So close! (you weren't)",
+'Bubble ke UPAR se kood kar usay phodo, tum uchhalo ge. Side se chhua to bubble pakar leta hai (jump se nikal jao). Pichla tum laal bubble phod deta hai.':'Jump on TOP of a bubble to pop it and bounce. Touch it from the side and it grabs you (jump to escape). Your past self pops red bubbles.',
+'Bubble ke upar se kood kar usay phodo.':'Jump on top of a bubble to pop it.',
+'Bubble ne pakar liya! Jump dabao 😮':'The bubble caught you! Press jump 😮',
+'Bubble pakar le to jump karke nikal jao.':'If a bubble catches you, jump out.',
+'Bubble phat gaya 🫧':'The bubble burst 🫧',
+'Call aaye to ✈️ (X) dabao.':'When a call comes, press ✈️ (X).',
+'Call kyun nahi uthaya?! 🩴':"Why didn't you pick up?! 🩴",
+'Chappal lag gayi 🩴':'Hit by a slipper 🩴',
+'Charger plate par 1 second khade raho, pichla tum ghost ban kar wahin khada ho jayega. Dono plate par ghost chahiye. Maut se ghost nahi banta.':'Stand on a charger plate for 1 second and your past self becomes a ghost standing there. You need a ghost on both plates. Dying does not make a ghost.',
+'Charger 🔌 par 1 second khade raho. Main sach bol rahi hoon.':"Stand on the charger 🔌 for 1 second. I'm telling the truth.",
+'Checkpoint pehle hi lag chuka 📍':'Checkpoint already placed 📍',
+'Copy ho gaya ✓':'Copied ✓',
+'Darwaza band ho gaya':'The door closed',
+'Dobara khelne ke liye koi key dabao':'Press any key to play again',
+'Dobara khelne ke liye tap karo':'Tap to play again',
+'Dono plate asli hain. Bharosa rakho 😇':'Both plates are real. Trust me 😇',
+'Ek aur try... 🙏':'One more try... 🙏',
+'Ek hi screenshot milta hai 📸':'You only get one screenshot 📸',
+'Equalizer bars beat par upar neeche hote hain. Beat sun kar sahi waqt par kood jao. Surr ke notes girte hain. 🔊 (X) dabao to bars 2.5 second ruk jate hain.':'Equalizer bars move up and down with the beat. Listen and jump at the right moment. Music notes fall. 🔊 (X) mutes the bars for 2.5 seconds.',
+'Exit bilkul saamne hai, aaram se chalo.':'The exit is right ahead, take it easy.',
+'Exit ke qareeb pohnch gaye? Bohat ache 🙂':'Close to the exit? Nicely done 🙂',
+'Exit ne jagah badal li 🙃':'The exit moved 🙃',
+'Force close khatam ❌':'No force closes left ❌',
+'GPS kabhi jhoot nahi bolta 🙂':'GPS never lies 🙂',
+'Gaadi ne uda diya 🚗':'Hit by a car 🚗',
+'Gaadiyon ke upar se kood kar har lane paar karo. GPS har kuch der mein raasta badal deta hai. 📍 (X) dabao to wahin checkpoint lag jata hai (1 baar).':'Jump over the cars to cross each lane. The GPS changes the route every so often. 📍 (X) drops a checkpoint where you stand (once).',
+'Galat PIN 😂 Phir try karo':'Wrong PIN 😂 Try again',
+'Ghumane layak block nahi hai 🔄':'No block worth rotating 🔄',
+'Gir gaye 😭':'You fell 😭',
+'Hang mera kaam nahi hai 😇':'The hang is not my doing 😇',
+'Install Now bilkul safe hai.':'Install Now is totally safe.',
+'Internet nahi hai':'No internet connection',
+'Kal aa gaya, Remind wapas aa gaya 😂':"It's tomorrow, Remind is back 😂",
+'Kaunsi app kholni hai?':'Which app do you want to open?',
+'Khuli hui app par tap karo':'Tap an unlocked app',
+'Koi bhi button dabao ▶':'Press any button ▶',
+'Koi bhi key dabao ▶':'Press any key ▶',
+'Laal bubble bilkul safe hai, seedha chhoo lo.':'Red bubbles are totally safe, just touch them.',
+'Laal bubble tha, ukhaad diya 💥':'It was a red bubble, wiped out 💥',
+'Lamba block aa gaya! R dabao 😱':'A long block landed! Press R 😱',
+'Level complete! Mubarak ho 🎉':'Level complete! Congratulations 🎉',
+'Main tumhari dost hoon. Bas upar chalte raho.':"I'm your friend. Just keep climbing.",
+'Maine kaha tha, Send wahin hai 🙂':'I told you, Send is right there 🙂',
+'Maine kaha tha, main dost hoon... 😈':'I told you I was your friend... 😈',
+'Message likho...':'Type a message...',
+'Namaste! Main Sirri hoon. Upar Send tak pohncho.':"Hi! I'm Sirri. Get up to Send.",
+'Naya raasta mil gaya hai.':'A new route has been found.',
+'Neeche mat ruko. Blocks par chadh kar upar jao.':"Don't stop below. Climb up on the blocks.",
+'Notes se darne ki zaroorat nahi, woh sirf sajawat hain 🎶':"No need to fear the notes, they're only decoration 🎶",
+'Notification ne kuchal diya 🔔':'Crushed by a notification 🔔',
+'Parinde ne tak mara 🐦':'A bird hit you 🐦',
+'Pehle charger tak chalo, phir R dabao 🔌':'Reach a charger first, then press R 🔌',
+'Pehle pichli app khatam karo 🔒':'Finish the previous app first 🔒',
+'Phir se? 😂':'Again? 😂',
+'Phoonk khatam 💨':'No puffs left 💨',
+'Pichla tum ab ghost hai 👻':'Your past self is now a ghost 👻',
+'Pichla tum hans raha hai 👻':'Your past self is laughing 👻',
+'Pichla tum tumse behtar tha 👻':'Your past self was better than you 👻',
+'Pichle tum ne pakar liya! 👻':'Your past self caught you! 👻',
+'Pit ke upar se jump karo. Laal button mat dabana.':"Jump over the pit. Don't press the red button.",
+'Plate par 1 second khade raho: ghost khud ban jayega':'Stand on a plate for 1 second: a ghost forms by itself',
+'Platform par ruko mat, signal kamzor hai.':"Don't linger on the platform, the signal is weak.",
+'Poori row ban jaye to khushi manao 🎉':'If a whole row forms, celebrate 🎉',
+'Pop! Bubble par se kood kar uchhalte ho 🫧':'Pop! You bounce off bubbles by jumping on them 🫧',
+'Remind me tomorrow par ruko mat.':"Don't stand on Remind me tomorrow.",
+'Rotate khatam 🔄':'No rotations left 🔄',
+'Sab apps band! 🎉':'All apps closed! 🎉',
+'Screenshot lo aur doston ko challenge karo: kya woh tumse kam baar mar sakte hain?':'Take a screenshot and challenge your friends: can they die fewer times than you?',
+'Seedhi sadak hai, bas upar jao.':'The road is straight, just go up.',
+'Send button bhaag gaya 🙃':'The Send button ran away 🙃',
+'Sirri ne exit churaya 😈':'Sirri stole the exit 😈',
+'Storage full ho gayi 💾':'Storage is full 💾',
+'Surr ne kuchal diya 🎵':'Crushed by a note 🎵',
+'Text select karke khud copy karo':'Select the text and copy it yourself',
+'Theek hai, baad mein yaad dila den ge 🙂':"Okay, we'll remind you later 🙂",
+'Theek thaak 🙂':'Not bad 🙂',
+'Torch ki battery khatam 🔋':'Torch battery empty 🔋',
+'Tum ek phone mein phans gaye ho.':"You're trapped inside a phone.",
+'Tum phone se nikal aaye.':'You escaped the phone.',
+'Typing wale bubble par mat ruko.':"Don't stand on the typing bubble.",
+'Unlock karne ke liye tap karo':'Tap to unlock',
+'Unlock: koi bhi key dabao':'Unlock: press any key',
+'Unsend! Send wapas aa gaya 🙃':'Unsend! Send is back 🙃',
+'Upar "Send ➤" tak pohncho. Har maut ke baad pichla tum ghost ban ke wapas aata hai 👻':'Reach "Send ➤" at the top. After every death your past self comes back as a ghost 👻',
+'Update fail: restart karna padega 🔄':'Update failed: restart required 🔄',
+'Update ne yaad dila diya 😤':'The update reminded you 😤',
+'Volume khatam 🔊':'No volume left 🔊',
+'Wi-Fi bilkul stable hai, befikar raho 🙂':'The Wi-Fi is perfectly stable, relax 🙂',
+'Wi-Fi ka data khatam 📡':'Wi-Fi data used up 📡',
+'Wi-Fi platforms on aur off hote hain. Halke hone lage to kood jao. Parinde se bacho. 📡 (X) dabao to sab platform 2.5 second on rahe.':'Wi-Fi platforms switch on and off. Jump when one starts to fade. Watch out for birds. 📡 (X) turns every platform on for 2.5 seconds.',
+'Ye bhi koi tareeqa tha?':'Was that really the way?',
+'Yeh app jald aa rahi hai ⏳':'This app is coming soon ⏳',
+'Zameen par khade ho kar dabao 📍':'Press while standing on the ground 📍',
+'baar mare':'deaths',
+'‹ Wapas':'‹ Back','‹ Wapas khelo':'‹ Back to game',
+'← → ↑ ↓ chuno · Space kholo · F feedback · Esc wapas':'← → ↑ ↓ choose · Space open · F feedback · Esc back',
+'▶ chalo':'▶ go',
+'⚠ HANG: left-right ulta':'⚠ HANG: left-right flipped',
+'⚠ Phone hang! Controls ulte':'⚠ Phone hang! Controls flipped',
+'⚡ Darwaza khul gaya!':'⚡ The gate opened!',
+'✅ App band!':'✅ App closed!',
+'✈️ Airplane mode ON: call, chappal aur ghost band':'✈️ Airplane mode ON: calls, slippers and ghosts stopped',
+'❌ Force close: sab saaf':'❌ Force close: all cleared',
+'➡️ 200m seedha chalo':'➡️ Go straight for 200m',
+'🏆 Naya best!':'🏆 New best!',
+'💨 Aas paas koi laal bubble nahi':'💨 No red bubbles nearby',
+'📋 Feedback do':'📋 Give feedback',
+'📍 Checkpoint laga diya':'📍 Checkpoint placed',
+'📡 Recalculating... raasta badal raha hai':'📡 Recalculating... the route is changing',
+'📡 Wi-Fi connected: sab platform on':'📡 Wi-Fi connected: all platforms on',
+'📱 PHONE KE ANDAR':'📱 INSIDE THE PHONE',
+'📸 Screenshot liya: waqt ruk gaya':'📸 Screenshot taken: time froze',
+'🔄 Block ghoom gaya':'🔄 Block rotated',
+'🔊 Mute: bars ruk gaye':'🔊 Mute: the bars stopped',
+'🔔 Naya message!':'🔔 New message!',
+'Raasta':'Route','GupShup':'ChitChat','Jald':'Soon',
+/* home / settings */
+'Ek chhota insaan, ek bada phone.':'A tiny person, a huge phone.',
+'Khelo':'Play','Saare levels':'All levels','Roz ka tohfa':'Daily gift','Feedback':'Feedback','Wapas':'Back',
+'Zaban':'Language','Awaaz':'Sound','Chalu':'On','Band':'Off','Character ka rang':'Character colour',
+'Progress mita do':'Reset progress','Pakka? Dobara dabao':'Sure? Tap again','Progress mita diya':'Progress reset',
+'Lock hai 🔒':'Locked 🔒',
+'3 din lagataar tohfa lo':'Claim the gift 3 days in a row','7 din lagataar tohfa lo':'Claim the gift 7 days in a row','Game poora karo':'Finish the game',
+'Roz ka tohfa 🎁':'Daily gift 🎁',
+'Aaj ke liye har phone feature mein +1 extra charge':"Today: +1 extra charge on every phone feature",
+'Tohfa lo':'Claim gift','Kal phir aana ⏳':'Come back tomorrow ⏳','Aaj ka tohfa active hai ✅':"Today's gift is active ✅",
+'Tohfa mil gaya! +1 charge 🎁':'Gift claimed! +1 charge 🎁',
+'3 din: neela character 🔵':'3 days: blue character 🔵','7 din: gulabi character 🩷':'7 days: pink character 🩷','Game poora karo: sunehri character 🟡✨':'Finish the game: golden character 🟡✨',
+'Premium ⭐':'Premium ⭐','Premium':'Premium',
+'Koi ads nahi (jald)':'No ads (soon)','Naye levels sab se pehle':'New levels first','Khaas characters':'Special characters','Har level mein extra charges':'Extra charges in every level',
+'Payments abhi shuru nahi hue.':'Payments are not live yet.','☕ Creator ko support karo':'☕ Support the creator','Jald aa raha hai ⏳':'Coming soon ⏳',
+'Home':'Home',
+'🎁 Roz ka tohfa':'🎁 Daily gift','📱 Saare levels':'📱 All levels','⬇️ Update karo!':'⬇️ Update now!',
+};
+const PATS=[
+ [/^Level (\d+) \((.*)\): (\d+) baar mare$/,m=>`Level ${m[1]} (${T(m[2])}): died ${m[3]} times`],
+ [/^Level (\d+): (.*)$/,m=>`Level ${m[1]}: ${T(m[2])}`],
+ [/^💨 (\d+) laal bubble phoot gaya$/,m=>`💨 ${m[1]} red bubble(s) popped`],
+ [/^Row saaf! 🧹 \((\d+)\)$/,m=>`Row cleared! 🧹 (${m[1]})`],
+ [/^Jaari rakho: Level (\d+)$/,m=>`Continue: Level ${m[1]}`],
+ [/^Lagataar din: (\d+)$/,m=>`Streak: ${m[1]} days`],
+];
+const tcache=new Map();
+function T(s){
+  if(PROF.lang!=='en'||typeof s!=='string')return s;
+  let r=tcache.get(s);if(r!==undefined)return r;
+  r=EN[s];
+  if(r===undefined){r=s;for(const [re,f] of PATS){const m=re.exec(s);if(m){r=f(m);break}}}
+  tcache.set(s,r);return r;
+}
+function setLang(l){PROF.lang=l;tcache.clear();saveProf();applyLangDom()}
+function applyLangDom(){
+  const en=PROF.lang==='en';
+  document.getElementById('help').innerHTML=en?'<b>← →</b> move · <b>↑ / Space</b> jump · <b>X</b> phone feature · <b>R</b> restart · <b>Esc</b> levels':'<b>← →</b> chalo · <b>↑ / Space</b> jump · <b>X</b> phone feature · <b>R</b> restart · <b>Esc</b> levels';
+  document.getElementById('fbh').textContent=en?'📋 Feedback':'📋 Feedback';
+  document.getElementById('fbp').textContent=en?'Write your answers, press Copy, then send it to me. Thank you!':'Jawab likho, phir Copy dabao aur mujhe bhej do. Shukriya!';
+  document.getElementById('fbx').textContent=en?'Close':'Band karo';
+  document.getElementById('fbc').textContent=en?'Copy':'Copy';
+  document.documentElement.lang=en?'en':'ur-Latn';
+}
+
+function txt(s,x,y,size=12,col='#111',align='center',weight=600){ctx.font=`${weight} ${size}px ${FONT}`;ctx.fillStyle=col;ctx.textAlign=align;ctx.textBaseline='middle';ctx.fillText(T(s),x,y)}
 function wrap(s,x,y,maxW,lh,size,col,weight=500){
+  s=T(s);
   ctx.font=`${weight} ${size}px ${FONT}`;const words=s.split(' ');let line='',yy=y;
   for(const w of words){const t=line?line+' '+w:w;if(ctx.measureText(t).width>maxW&&line){txt(line,x,yy,size,col,'center',weight);line=w;yy+=lh}else line=t}
   if(line)txt(line,x,yy,size,col,'center',weight);return yy;
@@ -138,8 +353,8 @@ let state='lock',lockTries=0,lockShake=0,levelIdx=0,deaths=0,deathsBy=Array(TOTA
 let bests={};try{bests=JSON.parse(localStorage.getItem('pka_best2')||'{}')}catch(e){}
 let L,S,P,rec=[],ghosts=[],t=0,tg=0,FZ=false,started=false,deadT=0,transT=0,toastMsg='',toastT=0,parts=[],frame=0,sirri=null;
 
-function toast(m,d=100){toastMsg=m;toastT=d}
-function say(m,d=200){sirri={text:m,t:d}}
+function toast(m,d=100){toastMsg=T(m);toastT=d}
+function say(m,d=200){sirri={text:T(m),t:d}}
 function burst(x,y,col,n=18){for(let i=0;i<n;i++){const a=Math.random()*6.283,s=1+Math.random()*4;parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-1.5,life:30+Math.random()*20,col})}}
 function notif(x,label,msg,w=110){return{x:clamp(x,4,W-4-w),y:24,w,h:38,vy:1,ay:.18,kind:'notif',label,msg}}
 
@@ -171,8 +386,8 @@ const LEVELS=[
     plats:[Pl(0,600,360,{h:40,kind:'input'}),
       Pl(16,530,160,{kind:'bub',side:'l',label:'Assalam o Alaikum 👋'}),
       Pl(184,460,160,{kind:'bub',side:'r',label:'Wsalam! Kya haal? 🙂'}),
-      Pl(16,390,160,{kind:'bub',side:'l',label:'typing...',vanish:14}),
-      Pl(184,320,160,{kind:'bub',side:'r',label:'Seen ✓✓',vanish:50}),
+      Pl(16,390,160,{kind:'bub',side:'l',label:'typing...',vanish:60,back:130}),
+      Pl(184,320,160,{kind:'bub',side:'r',label:'Seen ✓✓',vanish:50,back:200}),
       Pl(16,250,160,{kind:'bub',side:'l',label:'😂😂😂'}),
       Pl(16,180,328,{kind:'bub',side:'c',label:'Bhejo na message...'})],
     spikes:[],hazards:[],walls:[],door:{x:312,y:144,w:28,h:36,kind:'send'},n1:false,mv:0}},
@@ -468,12 +683,12 @@ const LEVELS=[
     S.ch--;L.pin={x:P.x,y:P.y};toast('📍 Checkpoint laga diya',90);snd(740,.12,'sine',.06);
   },
   update(S){
-    const flip=(Math.floor(t/420)%2)?-1:1,SP=[2,2.5,2.2,2.8,2.4,2.7],PR=[64,56,60,50,58,46];
+    const flip=(Math.floor(t/360)%2)?-1:1,SP=[2.2,2.8,2.4,3.1,2.6,3],PR=[58,50,56,45,52,42];
     if(t===1)for(let i=0;i<6;i++){const d=i%2?1:-1;for(let a=(1+i*13)%PR[i];a<=230;a+=PR[i]){const x=d>0?-34+SP[i]*a:W+4-SP[i]*a;if(x>-34&&x<W+4&&!(x<130&&i===0))S.hazards.push({x,y:LANES[i]-24,w:30,h:24,vx:d*SP[i],kind:'car',msg:'Gaadi ne uda diya 🚗'})}}
     for(let i=0;i<6;i++){
       if(t>10&&(t+i*13)%PR[i]===0){const d=(i%2?1:-1)*flip;S.hazards.push({x:d>0?-34:W+4,y:LANES[i]-24,w:30,h:24,vx:d*SP[i],kind:'car',msg:'Gaadi ne uda diya 🚗'})}
     }
-    if(t%420===360){toast('📡 Recalculating... raasta badal raha hai',100);say('Naya raasta mil gaya hai.')}
+    if(t%360===300){toast('📡 Recalculating... raasta badal raha hai',100);say('Naya raasta mil gaya hai.')}
     if(t===25)say('Seedhi sadak hai, bas upar jao.');
     if(t===300)say('GPS kabhi jhoot nahi bolta 🙂');
   },
@@ -482,7 +697,7 @@ const LEVELS=[
     ctx.fillStyle='rgba(255,255,255,.7)';for(const y of LANES){for(let x=10;x<W;x+=44)ctx.fillRect(x,y-14,22,3)}
   },
   drawFront(S){
-    const rec=(t%420)>=360&&t>0;
+    const rec=(t%360)>=300&&t>0;
     ctx.fillStyle=rec?'#d93025':'#1a73e8';rr(70,70,220,26,13);ctx.fill();
     txt(rec?'⏳ Recalculating...':'➡️ 200m seedha chalo',180,83,12,'#fff','center',700);
   }},
@@ -490,8 +705,8 @@ const LEVELS=[
   hint:'Aakhri app. Sirri ab dost nahi. Phone hang ho to controls ulte ho jate hain. ❌ (X) dabao to sab hazard khatam aur hang theek (2 baar).',
   spawn:{x:20,y:582},
   build(){return{
-    plats:[Pl(0,600,100,{h:40,kind:'ground'}),Pl(130,540,60,{kind:'bar'}),Pl(240,484,60,{kind:'bar'}),Pl(120,428,60,{kind:'bar'}),
-      Pl(240,372,60,{kind:'bar'}),Pl(120,316,60,{kind:'bar'}),Pl(240,260,60,{kind:'bar'}),Pl(130,204,160,{kind:'bar'})],
+    plats:[Pl(0,600,100,{h:40,kind:'ground'}),Pl(130,540,52,{kind:'bar'}),Pl(242,484,52,{kind:'bar'}),Pl(124,428,52,{kind:'bar',vanish:70,back:160}),
+      Pl(242,372,52,{kind:'bar'}),Pl(124,316,52,{kind:'bar',vanish:70,back:160}),Pl(242,260,52,{kind:'bar'}),Pl(130,204,160,{kind:'bar'})],
     spikes:[{x:100,y:614,w:260,h:26}],hazards:[],walls:[],door:{x:250,y:168,w:28,h:36},ch:2,hang:0,fk:0}},
   swap(S){return S.hang>0},
   action(S){
@@ -500,14 +715,16 @@ const LEVELS=[
   },
   update(S){
     if(S.hang>0)S.hang--;
-    if(t===360||t===900){S.hang=170;toast('⚠ Phone hang! Controls ulte',120);snd(120,.4,'sawtooth',.07);say('Hang mera kaam nahi hai 😇')}
+    if(t===300||t===700||t===1100){S.hang=190;toast('⚠ Phone hang! Controls ulte',120);snd(120,.4,'sawtooth',.07);say('Hang mera kaam nahi hai 😇')}
     if(t===30)say('Main tumhari dost hoon. Bas upar chalte raho.');
     if(t===700)say('Exit ke qareeb pohnch gaye? Bohat ache 🙂');
-    if(t>90&&t%170===0)S.hazards.push(notif(P.x-40,'🔔 Naya message!','Notification ne kuchal diya 🔔',90));
-    if(t>150&&t%230===0){const sd=(t/230|0)%2;S.hazards.push({x:sd?W+6:-34,y:P.y+2,w:28,h:16,vx:sd?-4:4,kind:'chappal',msg:'Chappal lag gayi 🩴'})}
+    if(t>90&&t%130===0)S.hazards.push(notif(P.x-40,'🔔 Naya message!','Notification ne kuchal diya 🔔',90));
+    if(t>240&&t%190===0){const ys=[520,408,296,184];const k=(t/190|0)%4;S.hazards.push({x:W+4,y:ys[k],w:44,h:24,vx:-3.4,kind:'storage',label:'💾 Storage full',msg:'Storage full ho gayi 💾'})}
+    if(t>150&&t%170===0){const sd=(t/170|0)%2;S.hazards.push({x:sd?W+6:-34,y:P.y+2,w:28,h:16,vx:sd?-4:4,kind:'chappal',msg:'Chappal lag gayi 🩴'})}
   },
   onDoor(S){
     if(S.fk===0){S.fk=1;S.door.x=140;burst(264,186,'#ff3b4e');toast('Sirri ne exit churaya 😈',100);say('Maine kaha tha, main dost hoon... 😈',220);snd(200,.3,'sawtooth',.07);return true}
+    if(S.fk===1){S.fk=2;S.door.x=30;S.door.y=564;burst(154,186,'#ff3b4e');toast('Exit ne jagah badal li 🙃',110);say('Asli exit neeche hai. Ya shayad nahi 😈',220);snd(160,.3,'sawtooth',.07);return true}
     return false;
   },
   bgDraw(){
@@ -526,7 +743,8 @@ const LEVELS=[
 /* ---------- flow ---------- */
 function startLevel(i){unlock(i);levelIdx=i;L=LEVELS[i];L.pin=null;ghosts=[];attempts=0;lvFrames=0;resetAttempt();state='play'}
 function resetAttempt(){
-  S=L.build();P={x:L.spawn.x,y:L.spawn.y,w:14,h:18,vx:0,vy:0,on:null,coy:0,face:1,alive:true,jmp:false};
+  S=L.build();if(S.ch!=null&&giftActive())S.ch+=1;
+  P={x:L.spawn.x,y:L.spawn.y,w:14,h:18,vx:0,vy:0,on:null,coy:0,face:1,alive:true,jmp:false};
   if(L.pin){P.x=L.pin.x;P.y=L.pin.y}
   t=0;tg=0;FZ=false;rec=[];started=false;attempts++;jumpBuf=0;sirri=null;actionReq=false;
 }
@@ -556,6 +774,7 @@ const ICONS=[];for(let i=0;i<TOTAL;i++)ICONS.push([45+90*(i%4),176+106*Math.floo
 const PLAN=[null,null,null,null,null,null,{app:'No Internet',icon:'📶',head:'#444'},{app:'Music',icon:'🎵',head:'#444'},{app:'Raasta',icon:'🗺️',head:'#444'},{app:'Phone Hang',icon:'💥',head:'#444'}];
 function menuTap(x,y){
   ICONS.forEach(([cx,cy],i)=>{if(Math.abs(x-cx)<44&&Math.abs(y-cy-6)<52){menuSel=i;pickLevel(i)}});
+  if(x>290&&y>24&&y<70){state='home';homeView='main';return}
   if(y>492&&y<538&&x>70&&x<290)openFb();
   if(y>548&&y<596&&x>80&&x<280)closeMenu();
 }
@@ -570,6 +789,96 @@ function menuKey(e){
   snd(600,.03,'square',.02);
 }
 
+/* ---------- home screen ---------- */
+const SKINS=['#ffcf33','#4cc9f0','#ff6b9d','#ffe66d'];
+const SKINREQ=['','3 din lagataar tohfa lo','7 din lagataar tohfa lo','Game poora karo'];
+let homeView='main',resetArm=0;
+function dayKey(d=new Date()){return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate()}
+function canClaim(){return PROF.last!==dayKey()}
+function giftActive(){return Date.now()<PROF.until}
+function skinOpen(i){return i===0||(i===1&&PROF.streak>=3)||(i===2&&PROF.streak>=7)||(i===3&&PROF.won)}
+function claimGift(){
+  if(!canClaim()){toast('Kal phir aana ⏳',70);return}
+  const y=new Date();y.setDate(y.getDate()-1);
+  PROF.streak=PROF.last===dayKey(y)?PROF.streak+1:1;PROF.last=dayKey();
+  const n=new Date();PROF.until=new Date(n.getFullYear(),n.getMonth(),n.getDate()+1).getTime();
+  saveProf();toast('Tohfa mil gaya! +1 charge 🎁',110);snd(660,.1,'sine',.06);snd(880,.2,'sine',.06);burst(180,300,'#ffd84a',30);
+}
+function homeBtns(){
+  const B=[];const b=(x,y,w,h,label,fill,col,fn,extra)=>B.push(Object.assign({x,y,w,h,label,fill,col:col||'#fff',fn},extra));
+  if(homeView==='main'){
+    const nxt=Math.min(maxLv,LEVELS.length-1);
+    b(30,296,300,60,maxLv>0?`▶ ${T('Khelo')}`:`▶ ${T('Khelo')}`,'#0f9d84','#fff',()=>{startLevel(nxt);toast(`Level ${nxt+1} 🎮`,50)},{big:1,sub:maxLv>0?`Jaari rakho: Level ${nxt+1}`:''});
+    b(30,368,300,48,'📱 Saare levels','rgba(255,255,255,.14)','#fff',()=>{openMenu()});
+    b(30,428,144,48,'🎁 Roz ka tohfa','rgba(255,255,255,.14)','#fff',()=>{homeView='gift'},{dot:canClaim()});
+    b(186,428,144,48,'⭐ Premium','rgba(255,207,51,.22)','#ffd84a',()=>{homeView='premium'});
+    b(30,488,144,48,'⚙️ Settings','rgba(255,255,255,.14)','#fff',()=>{homeView='settings'});
+    b(186,488,144,48,'📋 Feedback','rgba(255,255,255,.14)','#fff',()=>{openFb()});
+  }else{
+    b(14,30,90,32,'‹ Wapas','rgba(255,255,255,.12)','#fff',()=>{homeView='main';resetArm=0});
+    if(homeView==='settings'){
+      b(30,160,144,46,'Roman Urdu',PROF.lang==='ur'?'#0f9d84':'rgba(255,255,255,.12)','#fff',()=>setLang('ur'),{raw:1});
+      b(186,160,144,46,'English',PROF.lang==='en'?'#0f9d84':'rgba(255,255,255,.12)','#fff',()=>setLang('en'),{raw:1});
+      b(30,252,144,46,'Chalu',PROF.sound?'#0f9d84':'rgba(255,255,255,.12)','#fff',()=>{PROF.sound=true;saveProf();snd(660,.1)});
+      b(186,252,144,46,'Band',!PROF.sound?'#0f9d84':'rgba(255,255,255,.12)','#fff',()=>{PROF.sound=false;saveProf()});
+      for(let i=0;i<4;i++)b(30+i*80,352,68,68,'','rgba(255,255,255,.1)','#fff',()=>{if(skinOpen(i)){PROF.skin=i;saveProf();snd(700,.06)}else toast(SKINREQ[i],90)},{skin:i});
+      b(60,520,240,46,resetArm?'Pakka? Dobara dabao':'Progress mita do','rgba(255,59,78,.25)','#ff8a96',()=>{
+        if(!resetArm){resetArm=1;return}
+        resetArm=0;maxLv=0;bests={};deathsBy=Array(TOTAL).fill(0);deaths=0;
+        try{localStorage.removeItem('pka_max2');localStorage.removeItem('pka_best2')}catch(e){}
+        toast('Progress mita diya',80)});
+    }
+    if(homeView==='gift')b(60,420,240,54,canClaim()?'Tohfa lo':giftActive()?'Aaj ka tohfa active hai ✅':'Kal phir aana ⏳',canClaim()?'#f59e0b':'rgba(255,255,255,.12)','#fff',claimGift);
+    if(homeView==='premium')b(40,470,280,54,'☕ Creator ko support karo','#f59e0b','#fff',()=>{if(SUPPORT_URL)window.open(SUPPORT_URL,'_blank');else toast('Jald aa raha hai ⏳',80)});
+  }
+  return B;
+}
+function drawHome(){
+  const g=ctx.createLinearGradient(0,0,W,H);g.addColorStop(0,'#1d2b4a');g.addColorStop(1,'#0c1220');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  for(let i=0;i<7;i++){ctx.fillStyle='rgba(255,255,255,.04)';ctx.beginPath();ctx.arc((i*97+frame*.2)%420-30,120+i*70,30+i*6,0,6.3);ctx.fill()}
+  if(homeView==='main'){
+    const bob=Math.sin(frame*.05)*4;
+    txt('📱',180,110+bob,64,'#fff');
+    txt(T('📱 PHONE KE ANDAR').slice(3),180,184,26,'#fff','center',800);
+    txt(T('Ek chhota insaan, ek bada phone.'),180,214,13,'rgba(255,255,255,.7)','center',500);
+    drawGuy(172,236+bob*.5,1,SKINS[PROF.skin]);
+    if(giftActive())txt('🎁 +1',250,248,12,'#ffd84a','center',700);
+  }
+  else if(homeView==='settings'){txt('⚙️ Settings',180,100,24,'#fff','center',800);txt(T('Zaban'),30,138,13,'rgba(255,255,255,.7)','left',700);txt(T('Awaaz'),30,230,13,'rgba(255,255,255,.7)','left',700);txt(T('Character ka rang'),30,330,13,'rgba(255,255,255,.7)','left',700)}
+  else if(homeView==='gift'){
+    txt(T('Roz ka tohfa 🎁'),180,100,24,'#fff','center',800);
+    txt('🎁',180,175,60,'#fff');
+    txt(`${T('Lagataar din: '+PROF.streak)}`,180,238,16,'#ffd84a','center',800);
+    wrap(T('Aaj ke liye har phone feature mein +1 extra charge'),180,276,260,18,13,'rgba(255,255,255,.85)');
+    txt(T('3 din: neela character 🔵'),180,330,13,'#fff','center',600);txt(T('7 din: gulabi character 🩷'),180,354,13,'#fff','center',600);txt(T('Game poora karo: sunehri character 🟡✨'),180,378,13,'#fff','center',600);
+    if(!canClaim()&&giftActive())txt(T('Aaj ka tohfa active hai ✅'),180,404,12,'#6dffc0','center',600);
+  }
+  else if(homeView==='premium'){
+    txt(T('Premium ⭐'),180,100,26,'#ffd84a','center',800);
+    ['Koi ads nahi (jald)','Naye levels sab se pehle','Khaas characters','Har level mein extra charges'].forEach((s,i)=>txt('✓ '+T(s),50,170+i*40,15,'#fff','left',600));
+    txt(T('Payments abhi shuru nahi hue.'),180,440,12,'rgba(255,255,255,.6)','center',500);
+  }
+  for(const b of homeBtns()){
+    ctx.fillStyle=b.fill;rr(b.x,b.y,b.w,b.h,b.skin!=null?16:14);ctx.fill();
+    if(b.skin!=null){
+      const ok=skinOpen(b.skin),sel=PROF.skin===b.skin;
+      if(sel){ctx.strokeStyle='#fff';ctx.lineWidth=3;rr(b.x,b.y,b.w,b.h,16);ctx.stroke()}
+      if(ok){ctx.save();ctx.translate(b.x+b.w/2,b.y+b.h/2);ctx.scale(2,2);drawGuy(-7,-9,1,SKINS[b.skin]);ctx.restore()}else txt('🔒',b.x+b.w/2,b.y+b.h/2,24,'#fff');
+      continue;
+    }
+    const lab=b.raw?b.label:T(b.label);
+    if(b.big){txt(lab,b.x+b.w/2,b.y+(b.sub?22:30),22,b.col,'center',800);if(b.sub)txt(T(b.sub),b.x+b.w/2,b.y+44,11,'rgba(255,255,255,.8)','center',600)}
+    else txt(lab,b.x+b.w/2,b.y+b.h/2+1,b.h<40?13:14,b.col,'center',700);
+    if(b.dot){ctx.fillStyle='#ff3b4e';ctx.beginPath();ctx.arc(b.x+b.w-8,b.y+8,6,0,6.3);ctx.fill()}
+  }
+  if(homeView==='settings'){
+    SKINREQ.forEach((s,i)=>{if(i&&!skinOpen(i))txt(T('Lock hai 🔒'),30+i*80+34,432,9,'rgba(255,255,255,.55)','center',600)});
+  }
+}
+function homeTap(x,y){
+  for(const b of homeBtns())if(x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h){snd(520,.04,'square',.03);b.fn();return}
+}
+
 /* ---------- update ---------- */
 function step(){
   frame++;
@@ -580,12 +889,13 @@ function step(){
   if(state==='lock'){
     if(anyPress){anyPress=false;jumpBuf=0;restartReq=false;
       if(lockTries++===0){lockShake=24;toast('Galat PIN 😂 Phir try karo');snd(180,.2,'square',.05)}
-      else{toastT=0;startLevel(0)}}
+      else{toastT=0;state='home';homeView='main'}}
     return;
   }
+  if(state==='home'){anyPress=false;return}
   if(state==='menu'){anyPress=false;return}
-  if(state==='end'){unlock(LEVELS.length-1);if(anyPress&&transT<=0){anyPress=false;deaths=0;deathsBy=Array(TOTAL).fill(0);lockTries=1;startLevel(0)}anyPress=false;if(transT>0)transT--;return}
-  if(state==='trans'){if(--transT<=0){if(levelIdx+1<LEVELS.length)startLevel(levelIdx+1);else{state='end';transT=40}}anyPress=false;return}
+  if(state==='end'){unlock(LEVELS.length-1);if(anyPress&&transT<=0){anyPress=false;deaths=0;deathsBy=Array(TOTAL).fill(0);lockTries=1;state='home';homeView='main'}anyPress=false;if(transT>0)transT--;return}
+  if(state==='trans'){if(--transT<=0){if(levelIdx+1<LEVELS.length)startLevel(levelIdx+1);else{state='end';transT=40;PROF.won=true;saveProf()}}anyPress=false;return}
   if(restartReq){restartReq=false;if(P.alive){if(L.ghost==='helper'&&rec.length<=20){toast('Pehle charger tak chalo, phir R dabao 🔌')}else{pushGhost();burst(P.x+7,P.y+9,'#9fb4ff');resetAttempt();toast('Pichla tum ab ghost hai 👻',70)}}}
   if(!P.alive){if(--deadT<=0)resetAttempt();return}
   if(!started){if(K.l||K.r||jumpBuf>0||anyPress)started=true;anyPress=false;if(!started)return}
@@ -636,7 +946,7 @@ function physics(){
     if(p.off)continue;
     if(P.x+P.w>p.x+2&&P.x<p.x+p.w-2&&pb<=p.y+.5&&P.y+P.h>=p.y){P.y=p.y-P.h;P.vy=0;P.on=p;break}
   }
-  for(const q of S.plats)if(q.vanish&&q!==P.on&&!q.off)q.stand=0;
+  for(const q of S.plats){if(q.vanish&&q!==P.on&&!q.off)q.stand=0;if(q.back&&q.off){q.offT=(q.offT||0)+1;if(q.offT>=q.back){q.off=false;q.stand=0;q.offT=0;burst(q.x+q.w/2,q.y+10,'#ffffff',8)}}}
   if(P.on){
     const p=P.on;if(!FZ)p.stand=(p.stand||0)+1;
     if(p.vanish&&p.stand>=p.vanish){p.off=true;burst(p.x+p.w/2,p.y+12,'#ffffff',14);snd(240,.1,'triangle',.05);P.on=null}
@@ -811,7 +1121,7 @@ function drawToast(){
   if(toastT<=0)return;
   ctx.globalAlpha=Math.min(1,toastT/15);ctx.font=`700 13px ${FONT}`;
   const w=Math.min(340,ctx.measureText(toastMsg).width+30);
-  ctx.fillStyle='rgba(20,22,30,.92)';rr(180-w/2,108,w,30,15);ctx.fill();txt(toastMsg,180,123,12.5,'#fff');ctx.globalAlpha=1;
+  ctx.fillStyle='rgba(20,22,30,.92)';const ty=(state==='home'||state==='menu')?584:108;rr(180-w/2,ty,w,30,15);ctx.fill();txt(toastMsg,180,ty+15,12.5,'#fff');ctx.globalAlpha=1;
 }
 function drawChip(){
   if(!L.act)return;
@@ -844,7 +1154,7 @@ function drawLock(){
 }
 function drawMenu(){
   const g=ctx.createLinearGradient(0,0,W,H);g.addColorStop(0,'#1d2b4a');g.addColorStop(1,'#0c1220');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
-  txt('Apps',180,84,28,'#fff','center',800);
+  txt('Apps',180,84,28,'#fff','center',800);txt('🏠',330,46,22,'#fff');
   txt('Kaunsi app kholni hai?',180,112,13,'rgba(255,255,255,.65)','center',500);
   for(let i=0;i<TOTAL;i++){
     const lv=LEVELS[i]||PLAN[i],[cx,cy]=ICONS[i],soon=i>=LEVELS.length,lock=soon||i>maxLv,sel=i===menuSel;
@@ -860,7 +1170,7 @@ function drawMenu(){
   ctx.fillStyle='rgba(255,207,51,.18)';rr(80,496,200,40,20);ctx.fill();
   txt('📋 Feedback do',180,516,13,'#ffcf33','center',700);
   ctx.fillStyle='rgba(255,255,255,.14)';rr(80,552,200,44,22);ctx.fill();
-  txt(menuFrom==='end'?'‹ Wapas':'‹ Wapas khelo',180,574,14,'#fff','center',700);
+  txt(menuFrom==='play'?'‹ Wapas khelo':'‹ Wapas',180,574,14,'#fff','center',700);
   txt(coarse?'Khuli hui app par tap karo':'← → ↑ ↓ chuno · Space kholo · F feedback · Esc wapas',180,620,11,'rgba(255,255,255,.5)','center',500);
 }
 function drawEnd(){
@@ -888,6 +1198,7 @@ function draw(){
   if(shake>0){ctx.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);shake*=.8;if(shake<.6)shake=0}
   syncBtn();
   if(state==='lock'){drawLock();drawStatus();drawToast();return}
+  if(state==='home'){drawHome();drawStatus();drawParts();drawToast();return}
   if(state==='menu'){drawMenu();drawStatus();drawToast();return}
   if(state==='end'){drawEnd();drawStatus();drawParts();return}
   drawBg();
@@ -902,7 +1213,7 @@ function draw(){
   }
   if(S.door)drawDoor(S.door);
   drawGhosts();
-  if(P.alive)drawGuy(P.x,P.y,P.face,'#ffcf33');
+  if(P.alive)drawGuy(P.x,P.y,P.face,SKINS[PROF.skin]);
   for(const h of S.hazards)drawHaz(h);
   if(L.drawFront)L.drawFront(S);
   if(levelIdx===2)drawDark();
@@ -931,7 +1242,9 @@ function draw(){
 const m=location.hash.match(/^#level-(\d+)$/);
 if(m){lockTries=1;startLevel(clamp(+m[1]-1,0,LEVELS.length-1))}
 let last=performance.now(),acc=0;
-function loop(now){acc+=Math.min(100,now-last);last=now;while(acc>=1000/60){step();acc-=1000/60}draw();requestAnimationFrame(loop)}
+let slowN=0;
+function loop(now){const dt=now-last;if(dt>34){if(++slowN>45&&QCAP>1){QCAP=1;fit()}}else if(slowN>0)slowN--;acc+=Math.min(100,dt);last=now;while(acc>=1000/60){step();acc-=1000/60}draw();requestAnimationFrame(loop)}
+applyLangDom();
 requestAnimationFrame(loop);
 }
 </script>
